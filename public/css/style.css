@@ -43,6 +43,7 @@ h1, h2, h3, .display { font-family: var(--display); letter-spacing: .08em; font-
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
   padding: 12px clamp(16px, 4vw, 40px); background: rgba(6, 6, 8, .85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
 }
+@media (max-width: 700px) { .top { position: static; gap: 10px; } .top .spacer { display: none; } }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); cursor: pointer; }
 .brand .logo { font-family: var(--display); font-weight: 900; font-size: 20px; letter-spacing: .22em; line-height: 1; }
 .brand .logo b { color: var(--red); font-weight: 900; }
