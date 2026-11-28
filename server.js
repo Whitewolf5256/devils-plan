@@ -413,7 +413,7 @@ io.on('connection', socket => {
     }
     if (seat < 0) throw new Error('Spectators cannot play');
     if (room.state.over) throw new Error('The game is over');
-    if (!action || typeof action !== 'object' || typeof action.type !== 'string') throw new Error('Bad action');
+    if (!action || typeof action !== 'object' || Array.isArray(action) || (action.type !== undefined && typeof action.type !== 'string')) throw new Error('Bad action');
     room.game.action(room.state, seat, action, Date.now());
     room.broadcast();
   }));

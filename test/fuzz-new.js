@@ -51,6 +51,10 @@ const gen = {
   'montage': v => [{ type: 'buzz' }],
 };
 
+// Games without a hand-written generator use the bots' random candidates
+const CANDS = require('../server/bots/cands');
+for (const id of Object.keys(GAMES)) if (!gen[id] && CANDS[id] && /^(minus-auction|abundance-famine|investment-donation|kongs-dilemma|garnet-thief|fruit-stand|fish-shop|king-game|catch-the-burglar|horror-race|big-deal)$/.test(id)) gen[id] = (v, seat, n) => CANDS[id](v, seat, n);
+
 let failures = 0, finished = 0, total = 0;
 const ids = process.argv[2] ? process.argv[2].split(',') : Object.keys(gen);
 for (const id of ids) {

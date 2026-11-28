@@ -10,4 +10,5 @@ module.exports = [
   ...require('./genius/duels1'),
   ...require('./genius/duels2'),
   ...require('./genius/boards'),
+  ...require('./genius/mains'),
 ];

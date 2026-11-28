@@ -13,8 +13,8 @@ const SHOWS = {
   },
   genius: {
     name: 'The Genius', titleHTML: '<span class="accent">GENIUS</span>', years: '2013–2015', seasons: GENIUS_SEASONS, featured: 'indian-poker', heroArt: 'gem',
-    blurb: 'Thirteen players. Alliances, betrayal and garnets. The original Korean game show of wits — death matches and finals from all four seasons.',
-    top10: ['indian-poker', 'black-and-white', 'gyul-hap', 'twelve-janggi', 'laser-chess', 'quattro', 'same-picture-hunt', 'memory-maze', 'black-and-white-2', 'monorail'],
+    blurb: 'Thirteen players. Alliances, betrayal and garnets. The original Korean game show of wits — main matches, death matches and finals from all four seasons.',
+    top10: ['indian-poker', 'minus-auction', 'black-and-white', 'fruit-stand', 'catch-the-burglar', 'gyul-hap', 'horror-race', 'twelve-janggi', 'garnet-thief', 'laser-chess'],
   },
 };
 Object.assign(SEASON_HUE, { g1: ['#2fb3a0', '#062320'], g2: ['#e5484d', '#2a0508'], g3: ['#b3123a', '#20030a'], g4: ['#d4af37', '#231a05'] });

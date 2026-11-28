@@ -189,4 +189,6 @@ const P = {
   },
 };
 P['same-number-hunt'].always = true;
+const MAINS = require('./mains');
+Object.assign(C, MAINS.C); Object.assign(P, MAINS.P);
 module.exports = { C, P };

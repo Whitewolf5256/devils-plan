@@ -202,6 +202,7 @@
         <div class="rooms" id="row-rooms"><div id="rooms"></div></div>
         ${toprow}
         ${rows}
+        ${byType('Main Matches', /Main/)}
         ${byType('The Finals', /Final/)}
         ${byType(show === 'genius' ? 'Death Matches' : 'Prison & Exile Matches', /Prison|Exile|Death/)}
         <section class="rowsec"><div class="rowhead"><h2>More from ${esc(SHOWS[other].name)}</h2></div><div class="rail">${games.filter(g => showOf(g) === other).slice(0, 12).map(posterHTML).join('')}</div></section>
