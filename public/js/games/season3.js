@@ -10,7 +10,7 @@ GameUI['point-omok'] = {
     const bidding = v.phase === 'bid' && me >= 0 && !v.myBids && !v.over;
     const spots = v.spots || (selecting ? ui.sel : []);
     const win = new Set((v.winLines || []).flat());
-    let svg = `<svg class="board" viewBox="0 0 ${size} ${size}" width="${size}"><rect width="${size}" height="${size}" rx="8" fill="#1b1611"/>`;
+    let svg = `<svg class="board linkboard" data-nodrag viewBox="0 0 ${size} ${size}" style="width:100%;max-width:${size}px;height:auto;touch-action:${proving || myPlace ? 'none' : 'auto'}"><rect width="${size}" height="${size}" rx="8" fill="#1b1611"/>`;
     for (let i = 0; i < N; i++) svg += `<line x1="${M}" y1="${M + i * S}" x2="${M + (N - 1) * S}" y2="${M + i * S}" stroke="#6b5636"/><line x1="${M + i * S}" y1="${M}" x2="${M + i * S}" y2="${M + (N - 1) * S}" stroke="#6b5636"/>`;
     [[3, 3], [3, 11], [11, 3], [11, 11], [7, 7]].forEach(([r, c]) => svg += `<circle cx="${M + c * S}" cy="${M + r * S}" r="3.5" fill="#6b5636"/>`);
     const lastSet = new Set(v.lastRound && v.phase !== 'select' ? v.lastRound.spots : []);
@@ -47,7 +47,7 @@ GameUI['point-omok'] = {
     }
     el.innerHTML = statusBar(msg, v.deadline, `<span class="tag">Round ${v.round}</span>`, !controls) +
       `<div class="score-row">${[0, 1].map(i => nameChip(ctx, i, `${colorOf(i)}${i === me ? ` · <b>${v.myBank}</b> pts` : ''}${v.selector === i ? ' <span class="tag gold">selector</span>' : ''}${v.phase === 'bid' && v.bidDone[i] ? ' ✓' : ''}`)).join('')}</div>` +
-      `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap">${svg}</div><div class="col" style="min-width:260px;flex:1;max-width:420px">${controls}${last}</div></div>`;
+      `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap" style="display:block;flex:1 1 320px;width:100%;max-width:${size}px">${svg}<div class="muted small" style="margin-top:6px;text-align:center"><span style="color:#f5c518">◯</span> last move &nbsp; <span style="color:#8d96a8">◌</span> move before</div></div><div class="col" style="min-width:260px;flex:1;max-width:420px">${controls}${last}</div></div>`;
     on(el, '[data-i]', 'click', n => {
       const i = Number(n.dataset.i);
       if (ui.sel.includes(i)) ui.sel = ui.sel.filter(x => x !== i); else if (ui.sel.length < 3) ui.sel.push(i);
@@ -121,7 +121,7 @@ GameUI['card-janggi'] = {
       <div class="box"><h4>Cards</h4>${v.cards.map(c => `<div class="small">${ICON[c]} <b>${c}</b> — ${esc(v.cardInfo[c])}</div>`).join('')}</div></div>`;
     el.innerHTML = statusBar(msg, v.deadline, `<span class="tag">Round ${v.round}/3</span><span class="tag">Cards played ${v.played}/60</span>`, !myTurn && !controls) +
       `<div class="score-row">${[0, 1].map(i => nameChip(ctx, i, `<b>${v.wins[i]}</b> wins ${i === 0 ? '<span class="tag red">red</span>' : '<span class="tag">blue</span>'}${v.first === i ? ' <span class="tag gold">first</span>' : ''}`, v.turn === i && v.phase === 'play' ? 'turn' : '')).join('')}</div>` +
-      controls + `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap">${svg}</div>${side}</div>`;
+      controls + `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap" style="display:block;flex:1 1 320px;width:100%;max-width:${size}px">${svg}<div class="muted small" style="margin-top:6px;text-align:center"><span style="color:#f5c518">◯</span> last move &nbsp; <span style="color:#8d96a8">◌</span> move before</div></div>${side}</div>`;
     on(el, '[data-card]', 'click', b => { const c = b.dataset.card; if (ui.order.includes(c)) ui.order = ui.order.filter(x => x !== c); else if (ui.order.length < v.needCount) ui.order.push(c); ctx.rerender(); });
     const a = $('#arr', el); if (a) a.addEventListener('click', () => { ctx.send({ type: 'arrange', order: ui.order }); ui.order = []; });
     const ac = $('#arrclr', el); if (ac) ac.addEventListener('click', () => { ui.order = []; ctx.rerender(); });
@@ -145,11 +145,11 @@ GameUI['color-link'] = {
     if (ui.color == null || (myPlace && left[ui.color] <= 0)) ui.color = left.findIndex(x => x > 0);
     const onBoard = [...new Set(v.board.filter(x => x !== null))].sort((a, b) => a - b);
     if (proving && (ui.pcolor == null || !onBoard.includes(ui.pcolor))) ui.pcolor = onBoard[0];
-    const showPaths = proving ? ui.paths : (v.lastProof && v.lastProof.paths) || {};
+    const showPaths = proving ? ui.paths : v.phase === 'prove' && v.draft ? v.draft : (v.lastProof && v.lastProof.paths) || {};
     const cellOf = {};
     Object.entries(showPaths).forEach(([c, p]) => (p || []).forEach(i => cellOf[i] = Number(c)));
     const X = i => M + (i % N) * S + S / 2, Y = i => M + Math.floor(i / N) * S + S / 2;
-    let svg = `<svg class="board" viewBox="0 0 ${size} ${size}" width="${size}"><rect width="${size}" height="${size}" rx="6" fill="#0b0b0f"/>`;
+    let svg = `<svg class="board linkboard" data-nodrag viewBox="0 0 ${size} ${size}" style="width:100%;max-width:${size}px;height:auto;touch-action:${proving || myPlace ? 'none' : 'auto'}"><rect width="${size}" height="${size}" rx="6" fill="#0b0b0f"/>`;
     for (let i = 0; i < N * N; i++) {
       const x = M + (i % N) * S, y = M + Math.floor(i / N) * S;
       const pc = cellOf[i];
@@ -160,8 +160,10 @@ GameUI['color-link'] = {
       if (!p || p.length < 2) return;
       svg += `<polyline points="${p.map(i => `${X(i)},${Y(i)}`).join(' ')}" fill="none" stroke="${LINK_COLORS[c]}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity=".85" pointer-events="none"/>`;
     });
+    (v.prevPlaced || []).forEach(i => { if (v.board[i] !== null) svg += `<circle cx="${X(i)}" cy="${Y(i)}" r="21.5" fill="none" stroke="#8d96a8" stroke-width="2.5" stroke-dasharray="5 3" pointer-events="none"/>`; });
+    (v.lastPlaced || []).forEach(i => { if (v.board[i] !== null) svg += `<circle cx="${X(i)}" cy="${Y(i)}" r="21.5" fill="none" stroke="#f5c518" stroke-width="3.5" pointer-events="none"/>`; });
     const drawPiece = (i, c, staged) => {
-      svg += `<circle cx="${X(i)}" cy="${Y(i)}" r="17" fill="${LINK_COLORS[c]}" stroke="${staged ? '#fff' : (v.lastPlaced || []).includes(i) ? '#c9a45c' : '#000'}" stroke-width="${staged ? 3 : 2}" ${staged && myPlace ? `class="hl" data-unstage="${i}"` : 'pointer-events="none"'} ${staged ? 'stroke-dasharray="4 3"' : ''}/>
+      svg += `<circle cx="${X(i)}" cy="${Y(i)}" r="17" fill="${LINK_COLORS[c]}" stroke="${staged ? '#fff' : '#000'}" stroke-width="${staged ? 3 : 2}" ${staged && myPlace ? `class="hl" data-unstage="${i}"` : 'pointer-events="none"'} ${staged ? 'stroke-dasharray="4 3"' : ''}/>
         <text x="${X(i)}" y="${Y(i) + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="#000" pointer-events="none">${v.letters[c]}</text>`;
     };
     v.board.forEach((c, i) => { if (c !== null) drawPiece(i, c, false); });
@@ -170,30 +172,42 @@ GameUI['color-link'] = {
     let msg;
     if (v.over) msg = 'Match over';
     else if (v.phase === 'place') msg = myPlace ? (v.opening ? 'Open the round with ONE piece.' : `Place ${need} piece${need > 1 ? 's' : ''} of different colours — or call IMPOSSIBLE.`) : `${esc(ctx.name(v.turn))} is placing…`;
-    else if (v.phase === 'prove') msg = proving ? 'PROVE IT — draw a valid path for every colour on the board.' : `${esc(ctx.name(v.prover))} must prove the board can be linked…`;
+    else if (v.phase === 'prove') msg = proving ? 'PROVE IT — drag from a piece to draw a path for every colour.' : `${esc(ctx.name(v.prover))} is drawing the proof — watch live…`;
     else if (v.phase === 'chooseFirst') msg = v.chooser === me ? 'You lost the round — choose who places first next.' : `${esc(ctx.name(v.chooser))} is choosing who goes first…`;
     else msg = 'Round over.';
     let controls = '';
     if (myPlace) {
       controls = `<div class="box"><h4>Pick a colour (pieces left)</h4><div class="opt-grid">${left.map((x, c) => `<button class="btn sm ${ui.color === c ? 'on' : ''}" data-col="${c}" ${x > 0 ? '' : 'disabled'}><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${LINK_COLORS[c]}"></span> ${v.letters[c]} ×${x}</button>`).join('')}</div>
         <div class="row" style="margin-top:10px"><button class="btn red" id="placego" ${ui.staged.length === need ? '' : 'disabled'}>Place ${ui.staged.length}/${need}</button>
-        ${!v.opening ? `<button class="btn" id="impossible">⚠ Call IMPOSSIBLE</button>` : ''}<span class="muted small">Tap an empty square to stage a piece; tap it again to remove.</span></div></div>`;
+        ${!v.opening ? `<button class="btn" id="impossible">⚠ Call IMPOSSIBLE</button>` : ''}<span class="muted small">Tap an empty square to stage a piece; tap it again to remove. Nothing is sent until you press Place.</span></div></div>`;
     }
     if (proving) {
       const status = onBoard.map(c => { const p = ui.paths[c] || []; return `<button class="btn sm ${ui.pcolor === c ? 'on' : ''}" data-pc="${c}"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${LINK_COLORS[c]}"></span> ${v.letters[c]} · ${p.length}</button>`; }).join('');
-      controls = `<div class="box"><h4>Draw paths — pick a colour, start on its piece, then tap adjacent squares</h4><div class="opt-grid">${status}</div>
+      controls = `<div class="box"><h4>Draw paths — pick a colour, then drag (or tap square by square) from its piece</h4><div class="opt-grid">${status}</div>
         <div class="row" style="margin-top:10px"><button class="btn red" id="proof">Submit proof</button><button class="btn sm" id="undo">Undo step</button><button class="btn sm ghost" id="clearpath">Clear colour</button><button class="btn ghost" id="giveup">Give up</button></div>
-        <div class="muted small" style="margin-top:6px">Each path ≥ 6 squares including both ends · no shared squares · unpaired colours end on an empty square.</div></div>`;
+        <div class="muted small" style="margin-top:6px">Each path ≥ ${v.minLen || 6} squares including both ends · no shared squares · unpaired colours end on an empty square.</div></div>`;
     }
     if (v.phase === 'chooseFirst' && v.chooser === me) controls = `<div class="box"><h4>Who places first?</h4><div class="row"><button class="btn red" data-first="${me}">Me</button><button class="btn" data-first="${1 - me}">${esc(ctx.name(1 - me))}</button></div></div>`;
     const proofNote = v.lastProof && !proving ? `<div class="box"><h4>Last proof</h4><div class="small">${v.lastProof.err ? `<span style="color:var(--red2)">✗ ${esc(v.lastProof.err)}</span>` : '<span style="color:var(--ok)">✓ Sound proof</span>'}</div></div>` : '';
     el.innerHTML = statusBar(msg, v.deadline, `<span class="tag">Round ${v.round}</span><span class="tag gold">First to ${v.target}</span>`, !controls) +
       `<div class="score-row">${[0, 1].map(i => nameChip(ctx, i, `<b>${v.wins[i]}</b>`, (v.phase === 'place' && v.turn === i) || (v.phase === 'prove' && v.prover === i) ? 'turn' : '')).join('')}</div>` +
-      `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap">${svg}</div><div class="col" style="min-width:260px;max-width:420px;flex:1">${controls}${proofNote}</div></div>`;
+      `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap" style="display:block;flex:1 1 320px;width:100%;max-width:${size}px">${svg}<div class="muted small" style="margin-top:6px;text-align:center"><span style="color:#f5c518">◯</span> last move &nbsp; <span style="color:#8d96a8">◌</span> move before</div></div><div class="col" style="min-width:260px;max-width:420px;flex:1">${controls}${proofNote}</div></div>`;
     on(el, '[data-col]', 'click', b => { ui.color = Number(b.dataset.col); ctx.rerender(); });
     on(el, '[data-pc]', 'click', b => { ui.pcolor = Number(b.dataset.pc); ctx.rerender(); });
     on(el, '[data-unstage]', 'click', n => { ui.staged = ui.staged.filter(s => s.i !== Number(n.dataset.unstage)); ctx.rerender(); });
+    const sendDraft = () => { clearTimeout(ui.dt); ui.dt = setTimeout(() => ctx.send({ type: 'draft', paths: ui.paths }), 250); };
+    const step = (i, dragging) => {
+      const c = ui.pcolor; const p = ui.paths[c] = ui.paths[c] || [];
+      const k = p.indexOf(i);
+      if (k >= 0) { if (k === p.length - 1) return false; p.splice(k + 1); return true; }
+      if (!p.length) { if (v.board[i] !== c) { if (!dragging) toast(`Start on a ${v.letters[c]} piece`); return false; } p.push(i); return true; }
+      const last = p[p.length - 1];
+      const adj = Math.abs(Math.floor(last / N) - Math.floor(i / N)) + Math.abs((last % N) - (i % N)) === 1;
+      if (!adj) { if (!dragging) toast('Paths move one square up, down, left or right'); return false; }
+      p.push(i); return true;
+    };
     on(el, '[data-cell]', 'click', n => {
+      if (ui.skipClick) { ui.skipClick = false; return; }
       const i = Number(n.dataset.cell);
       if (myPlace) {
         if (ui.staged.some(s => s.i === i)) ui.staged = ui.staged.filter(s => s.i !== i);
@@ -205,22 +219,49 @@ GameUI['color-link'] = {
         return ctx.rerender();
       }
       if (proving) {
-        const c = ui.pcolor; const p = ui.paths[c] = ui.paths[c] || [];
-        const k = p.indexOf(i);
-        if (k >= 0) { p.splice(k + 1); if (k === 0 && p.length === 1 && p[0] === i) { /* keep start */ } return ctx.rerender(); }
-        if (!p.length) { if (v.board[i] !== c) return toast(`Start on a ${v.letters[c]} piece`); p.push(i); return ctx.rerender(); }
-        const last = p[p.length - 1];
-        const adj = Math.abs(Math.floor(last / N) - Math.floor(i / N)) + Math.abs((last % N) - (i % N)) === 1;
-        if (!adj) return toast('Paths move one square up, down, left or right');
-        p.push(i); ctx.rerender();
+        const p = ui.paths[ui.pcolor] || [];
+        // tapping the start piece again with a one-square path clears it
+        if (p.length === 1 && p[0] === i) ui.paths[ui.pcolor] = [];
+        else if (!step(i, false)) return;
+        sendDraft(); ctx.rerender();
       }
     });
+    if (proving) {
+      const board = $('.linkboard', el);
+      board.addEventListener('pointerdown', e => {
+        const cell = e.target.closest && e.target.closest('[data-cell]'); if (!cell) return;
+        e.preventDefault();
+        const i = Number(cell.dataset.cell);
+        // start a drag; a piece of another colour switches to that colour
+        if (v.board[i] !== null && v.board[i] !== ui.pcolor && onBoard.includes(v.board[i])) { ui.pcolor = v.board[i]; }
+        const p = ui.paths[ui.pcolor] || [];
+        if (v.board[i] === ui.pcolor && p.length && p[0] !== i && p[p.length - 1] !== i) ui.paths[ui.pcolor] = [];
+        ui.drag = { last: i, moved: false };
+        if (step(i, true)) { sendDraft(); }
+        ui.skipClick = true; ctx.rerender();
+      });
+      if (!ui.dragBound) {
+        ui.dragBound = true;
+        document.addEventListener('pointermove', e => {
+          if (!ui.drag) return;
+          const t = document.elementFromPoint(e.clientX, e.clientY);
+          const cell = t && t.closest && t.closest('.linkboard [data-cell]'); if (!cell) return;
+          const i = Number(cell.dataset.cell);
+          if (i === ui.drag.last) return;
+          ui.drag.last = i; ui.drag.moved = true;
+          if (ui.stepFn && ui.stepFn(i, true)) { sendDraft(); ctx.rerender(); }
+        }, { passive: true });
+        const end = () => { if (ui.drag) { ui.drag = null; setTimeout(() => { ui.skipClick = false; }, 50); } };
+        document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+      }
+      ui.stepFn = step;
+    }
     const q = id => $('#' + id, el);
     if (q('placego')) q('placego').addEventListener('click', () => ctx.send({ type: 'place', items: ui.staged }));
     if (q('impossible')) q('impossible').addEventListener('click', () => ctx.send({ type: 'impossible' }));
     if (q('proof')) q('proof').addEventListener('click', () => ctx.send({ type: 'proof', paths: ui.paths }));
-    if (q('undo')) q('undo').addEventListener('click', () => { const p = ui.paths[ui.pcolor]; if (p) p.pop(); ctx.rerender(); });
-    if (q('clearpath')) q('clearpath').addEventListener('click', () => { ui.paths[ui.pcolor] = []; ctx.rerender(); });
+    if (q('undo')) q('undo').addEventListener('click', () => { const p = ui.paths[ui.pcolor]; if (p) p.pop(); sendDraft(); ctx.rerender(); });
+    if (q('clearpath')) q('clearpath').addEventListener('click', () => { ui.paths[ui.pcolor] = []; sendDraft(); ctx.rerender(); });
     if (q('giveup')) q('giveup').addEventListener('click', () => { if (ui.confirmGive) ctx.send({ type: 'giveUp' }); else { ui.confirmGive = true; toast('Click Give up again to confirm', 'info'); } });
     on(el, '[data-first]', 'click', b => ctx.send({ type: 'chooseFirst', first: Number(b.dataset.first) }));
   },

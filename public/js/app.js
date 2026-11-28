@@ -14,13 +14,15 @@
   let ui = {}, uiKey = '', lastChatLen = 0;
   let route = parseRoute();
   const local = { seat: 0, curtain: null, shownFor: null };
+  const filter = { q: '', players: 'any' };
 
   function parseRoute() {
     const m = location.hash.match(/^#\/room\/([A-Za-z0-9]{4})/);
     const q = new URLSearchParams(location.search).get('room');
     if (m) return { page: 'room', code: m[1].toUpperCase() };
     if (q) return { page: 'room', code: q.toUpperCase() };
-    return { page: 'home', show: /^#\/genius/.test(location.hash) ? 'genius' : 'devils-plan' };
+    const sm = location.hash.match(/^#\/(?:s\/)?([a-z-]+)/);
+    return { page: 'home', show: sm && SHOWS[sm[1]] ? sm[1] : 'devils-plan' };
   }
   function go(hash) { if (location.hash !== hash) location.hash = hash; else onRoute(); }
   window.addEventListener('hashchange', onRoute);
@@ -54,10 +56,23 @@
     if (key !== uiKey) { ui = {}; uiKey = key; local.seat = 0; local.curtain = null; local.shownFor = null; }
     const firstLoad = !room || room.code !== r.code;
     room = r;
+    if (firstLoad) rememberRoom(r);
     if (r.local) syncLocalSeat();
     if (route.page !== 'room' || route.code !== r.code) { history.replaceState(null, '', '#/room/' + r.code); route = { page: 'room', code: r.code }; }
     if (firstLoad) render(); else renderRoom();
   });
+
+  /* rooms you can go back to */
+  let myRooms = [];
+  const recent = () => { try { return JSON.parse(store.get('gc_recent', '[]')) || []; } catch { return []; } };
+  function rememberRoom(r) { store.set('gc_recent', JSON.stringify([r.code, ...recent().filter(c => c !== r.code)].slice(0, 8))); }
+  socket.on('myRooms', l => { myRooms = l; renderContinue(); });
+  function renderContinue() {
+    const el = $('#continue'); if (!el) return;
+    el.innerHTML = myRooms.length ? `<section class="rowsec"><div class="rowhead"><h2>Continue Playing</h2><span class="sub">your tables are still open</span></div>
+      <div class="controw">${myRooms.map(r => `<button class="contcard" data-join="${r.code}"><span class="pbar"><i style="width:${r.phase === 'lobby' ? 8 : 55}%"></i></span><b>${esc(r.name)}</b><span class="muted small">${r.local ? 'On this device' : 'Room ' + esc(r.code)} · ${r.phase === 'lobby' ? 'in the lobby' : r.phase === 'playing' ? 'game in progress' : 'finished'}</span><span class="go">▶ Resume</span></button>`).join('')}</div></section>` : '';
+    on(el, '[data-join]', 'click', b => go('#/room/' + b.dataset.join));
+  }
 
   const serverNow = () => Date.now() + clockOffset;
   setInterval(() => {
@@ -71,8 +86,10 @@
   window.addEventListener('scroll', () => { const t = $('.top'); if (t) t.classList.toggle('solid', window.scrollY > 30 || route.page === 'room'); });
 
   /* ---------------- local pass-and-play ---------------- */
+  const humans = () => room.players.filter(p => !p.bot).length;
   function syncLocalSeat() {
     if (room.phase !== 'playing' || !room.view || room.view.over) { local.curtain = null; return; }
+    if (humans() === 1) { local.seat = room.players.findIndex(p => !p.bot); local.shownFor = local.seat; local.curtain = null; return; }
     const act = room.active || [];
     if (!act.length || act.includes(local.seat)) {
       if (room.secret && local.shownFor !== local.seat && !local.curtain) local.curtain = local.seat;
@@ -91,15 +108,20 @@
   /* ---------------- shell ---------------- */
   function header() {
     return `<header class="top ${route.page === 'room' ? 'solid' : ''}">
-      <a class="brand" href="#/"><div class="logo"><span>THE</span> DEVIL'S PLAN</div></a>
-      <nav class="navlinks"><a href="#/" class="${route.show !== 'genius' ? 'cur' : ''}">The Devil's Plan</a><a href="#/genius" class="${route.show === 'genius' ? 'cur' : ''}">The Genius</a><a data-jump="s1">Season 1</a><a data-jump="s2">Season 2</a><a data-jump="s3">Season 3</a>${route.show === 'genius' ? '<a data-jump="s4">Season 4</a>' : ''}<a data-jump="rooms">Open tables</a></nav>
+      <a class="brand" href="#/"><div class="logo">GAME COLLECTIONS</div></a>
+      <select class="series-dd" id="series" title="Choose a series">${Object.entries(SHOWS).map(([k, S]) => `<option value="${k}" ${(route.show || 'devils-plan') === k ? 'selected' : ''}>${esc(S.name)}</option>`).join('')}</select>
+      <nav class="navlinks">${((SHOWS[route.show || 'devils-plan'] || SHOWS['devils-plan']).seasons).map(se => `<a data-jump="s${se.n}">${esc(se.sub)}</a>`).join('')}<a data-jump="rooms">Open tables</a></nav>
       <div class="spacer"></div>
+      <label class="searchbox" title="Search">🔍<input id="q" placeholder="Titles, types, players" value="${esc(filter.q)}" autocomplete="off"></label>
       <div class="who"><span class="conn ${connected ? 'on' : 'off'}" id="conn" title="${connected ? 'Connected' : 'Disconnected'}"></span>
         <input class="input" id="name" maxlength="18" value="${esc(myName)}" title="Your display name" style="width:140px"></div>
       <form class="row" id="joinform"><input class="input code" id="joincode" maxlength="4" placeholder="CODE"><button class="btn white sm" style="padding:8px 14px">Join</button></form>
     </header>`;
   }
   function bindHeader() {
+    $('#series').addEventListener('change', e => { filter.q = ''; filter.players = 'any'; go('#/s/' + e.target.value); });
+    const qi = $('#q');
+    qi.addEventListener('input', () => { filter.q = qi.value; if (route.page !== 'home') go('#/s/' + (route.show || 'devils-plan')); else renderBrowse(); });
     $('#name').addEventListener('change', e => { myName = e.target.value.trim().slice(0, 18) || myName; store.set('dp_name', myName); socket.emit('setName', myName); });
     $('#joinform').addEventListener('submit', e => {
       e.preventDefault();
@@ -172,21 +194,51 @@
         <div class="maturity">16+</div>
       </section>
       <div class="rows">
+        <div class="filterbar"><span class="lbl">Players</span>${[['any', 'Any'], ['1', 'Solo'], ['2', '2'], ['3-4', '3–4'], ['5+', '5+']].map(([k, t]) => `<button class="chipbtn ${filter.players === k ? 'on' : ''}" data-pf="${k}">${t}</button>`).join('')}</div>
+        <div id="browse"></div>
+        <div id="rowsdefault">
+        <div id="continue"></div>
         <div class="rooms" id="row-rooms"><div id="rooms"></div></div>
         ${toprow}
         ${rows}
         ${byType('The Finals', /Final/)}
         ${byType(show === 'genius' ? 'Death Matches' : 'Prison & Exile Matches', /Prison|Exile|Death/)}
-        <section class="rowsec"><div class="rowhead"><h2>Because you watched ${esc(S.name)}</h2></div><div class="rail">${games.filter(g => showOf(g) === other).slice(0, 12).map(posterHTML).join('')}</div></section>
-        <div class="foot">A fan-made tribute. Not affiliated with Netflix or the shows' producers.<br>${esc(SOURCES)}</div>
+        <section class="rowsec"><div class="rowhead"><h2>More from ${esc(SHOWS[other].name)}</h2></div><div class="rail">${games.filter(g => showOf(g) === other).slice(0, 12).map(posterHTML).join('')}</div></section>
+        </div>
+        <div class="foot">A fan-made collection of game-show games. Not affiliated with Netflix or the shows' producers.<br>${esc(SOURCES)}</div>
       </div>`;
     bindHeader();
     renderRooms();
+    renderContinue();
+    if (recent().length) socket.emit('myRooms', recent());
+    on(app, '[data-pf]', 'click', b => { filter.players = b.dataset.pf; $$('[data-pf]').forEach(x => x.classList.toggle('on', x === b)); renderBrowse(); });
+    renderBrowse();
     on(app, '[data-open]', 'click', (el, e) => { e.stopPropagation(); showTitle(el.dataset.open); });
     on(app, '[data-quick]', 'click', (el, e) => { e.stopPropagation(); quickBots(el.dataset.quick); });
     on(app, '[data-quickonline]', 'click', (el, e) => { e.stopPropagation(); socket.emit('create', { gameId: el.dataset.quickonline }); });
     on(app, '.poster', 'keydown', (el, e) => { if (e.key === 'Enter') showTitle(el.dataset.open); });
     $('#show-more').addEventListener('click', () => showSeries(show));
+  }
+  function playersMatch(g) {
+    const f = filter.players;
+    if (f === 'any') return true;
+    if (f === '1') return g.min <= 1;
+    if (f === '2') return g.min <= 2 && g.max >= 2;
+    if (f === '3-4') return g.min <= 4 && g.max >= 3;
+    return g.max >= 5;
+  }
+  function renderBrowse() {
+    const box = $('#browse'), def = $('#rowsdefault');
+    if (!box) return;
+    const q = filter.q.trim().toLowerCase();
+    if (!q && filter.players === 'any') { box.innerHTML = ''; def.hidden = false; return; }
+    const hits = games.filter(g => { const R = RULES[g.id] || {}; const hay = `${g.name} ${R.blurb || ''} ${typeOf(g)} ${SHOWS[showOf(g)].name} season ${g.season}`.toLowerCase(); return (!q || q.split(/\s+/).every(w => hay.includes(w))) && playersMatch(g); });
+    def.hidden = true;
+    box.innerHTML = `<section class="rowsec"><div class="rowhead"><h2>${hits.length} game${hits.length === 1 ? '' : 's'}${q ? ` for “${esc(filter.q)}”` : ''}${filter.players !== 'any' ? ` · ${filter.players === '1' ? 'solo' : filter.players + ' players'}` : ''}</h2></div>
+      <div class="resultgrid">${hits.map(posterHTML).join('') || '<div class="muted">No games match. Try another search or player count.</div>'}</div></section>`;
+    on(box, '[data-open]', 'click', (el, e) => { e.stopPropagation(); showTitle(el.dataset.open); });
+    on(box, '[data-quick]', 'click', (el, e) => { e.stopPropagation(); quickBots(el.dataset.quick); });
+    on(box, '[data-quickonline]', 'click', (el, e) => { e.stopPropagation(); socket.emit('create', { gameId: el.dataset.quickonline }); });
   }
   function quickBots(id) {
     const g = games.find(x => x.id === id); if (!g) return;
@@ -314,7 +366,7 @@
           <div class="panel stage">
             <div class="panel-h"><h2>${esc(g.name)}</h2><span class="tag gold">Season ${g.season} · ${esc(metaLine(g))}</span><span style="flex:1"></span>
               ${room.local ? '<span class="tag violet">Local table</span>' : `<span class="muted small">ROOM</span><span class="roomcode">${esc(room.code)}</span><button class="btn sm" id="copylink">Copy invite</button>`}
-              <button class="btn sm ghost" id="rulesbtn">Rules</button><button class="btn sm ghost" id="leavebtn">Leave</button></div>
+              <button class="btn sm ghost" id="confbtn" title="Ask for a second tap before submitting">${confirmOn() ? '✓ Confirm taps' : 'Confirm taps off'}</button><button class="btn sm ghost" id="rulesbtn">Rules</button><button class="btn sm ghost" id="leavebtn">Leave</button></div>
             <div class="stage-b" id="stage"></div>
           </div>
         </div>
@@ -330,7 +382,13 @@
         (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast('Invite link copied', 'info'), () => prompt('Copy this link', link));
       });
       $('#rulesbtn').addEventListener('click', () => showTitle(room.gameId, { rulesOnly: true }));
-      $('#leavebtn').addEventListener('click', () => go('#/'));
+      let leaveArm = 0;
+      $('#leavebtn').addEventListener('click', e => {
+        const inGame = room.phase === 'playing' && !(room.view && room.view.over);
+        if (inGame && Date.now() - leaveArm > 3000) { leaveArm = Date.now(); e.target.textContent = 'Tap again to leave'; toast('You can come back to this game from the home page (Continue Playing).', 'info'); setTimeout(() => { if (e.target.isConnected) e.target.textContent = 'Leave'; }, 3000); return; }
+        go('#/');
+      });
+      $('#confbtn').addEventListener('click', e => { store.set('gc_confirm', confirmOn() ? '0' : '1'); e.target.textContent = confirmOn() ? '✓ Confirm taps' : 'Confirm taps off'; toast(confirmOn() ? 'Main buttons now need a second tap to submit.' : 'Buttons submit on the first tap.', 'info'); });
       const cf = $('#chatform');
       if (cf) cf.addEventListener('submit', e => { e.preventDefault(); const v = $('#chatin').value.trim(); if (v) socket.emit('chat', v); $('#chatin').value = ''; });
     }
@@ -379,7 +437,7 @@
     if (v && v.over) {
       top = `<div class="banner"><h2>${esc(v.result || 'Game over')}</h2>${room.isHost ? `<div class="row" style="justify-content:center"><button class="btn gold" id="rematch">Play again</button><button class="btn" id="tolobby">Back to lobby</button></div>` : '<div class="muted small">Waiting for the host to start another game.</div>'}</div>`;
     }
-    if (room.local) {
+    if (room.local && humans() > 1) {
       const act = new Set(room.active || []);
       top += `<div class="seatbar"><span class="lbl">PLAYING AS</span>${room.players.map((p, i) => p.bot ? `<span class="tag violet">🤖 ${esc(p.name)}</span>` : `<button class="btn ${i === local.seat && !local.curtain ? 'on' : 'ghost'}" data-seat="${i}"><span style="width:9px;height:9px;border-radius:50%;background:${seatColor(i)}"></span>${esc(p.name)}${act.has(i) ? '<span class="pulse"></span>' : ''}</button>`).join('')}
         <span class="muted small" style="margin-left:auto">${room.secret ? 'Hidden info: the screen hides between players.' : 'Switches automatically to whoever must act.'}</span></div>`;
@@ -388,6 +446,7 @@
     const focusId = act && act.id && el.contains(act) ? act.id : null;
     const selStart = focusId && 'selectionStart' in act ? act.selectionStart : null;
     const scrollY = window.scrollY;
+    el.style.minHeight = el.offsetHeight + 'px'; // keep the page height while redrawing so the screen does not jump
     el.innerHTML = top + '<div id="gamearea"></div>';
     const area = $('#gamearea');
     if (!v) area.innerHTML = '<div class="muted">Loading…</div>';
@@ -398,6 +457,9 @@
     }
     if (focusId) { const f = document.getElementById(focusId); if (f) { f.focus(); try { if (selStart !== null) f.setSelectionRange(selStart, selStart); } catch { } } }
     if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY);
+    el.style.minHeight = '';
+    if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY);
+    reArm();
     const rm = $('#rematch'); if (rm) rm.addEventListener('click', () => { socket.emit('toLobby'); socket.emit('start'); });
     const tl = $('#tolobby'); if (tl) tl.addEventListener('click', () => socket.emit('toLobby'));
     on(el, '[data-seat]', 'click', b => chooseSeat(Number(b.dataset.seat)));
@@ -450,6 +512,95 @@
     if (b('standbtn')) b('standbtn').addEventListener('click', () => socket.emit('stand'));
     if (b('sitbtn')) b('sitbtn').addEventListener('click', () => socket.emit('sit'));
   }
+
+  /* ---------------- phones: drag to move, confirm taps, coming back to the app ---------------- */
+  const touchy = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  const confirmOn = () => store.get('gc_confirm', touchy ? '1' : '0') === '1';
+  const tapTarget = el => {
+    for (let n = el; n && n.id !== 'gamearea'; n = n.parentElement) {
+      if (n.tagName === 'BUTTON' || n.tagName === 'A') return n.disabled ? null : n;
+      if (n.dataset && Object.keys(n.dataset).some(k => k !== 'nodrag' && k !== 'deadline')) return n;
+    }
+    return null;
+  };
+  // Drag a piece onto a square = tap the piece, then tap the square.
+  let drag = null;
+  document.addEventListener('touchstart', e => {
+    const area = $('#gamearea'); const t = e.touches[0];
+    if (!area || e.touches.length !== 1 || !area.contains(e.target) || e.target.closest('[data-nodrag]')) { drag = null; return; }
+    const src = tapTarget(e.target);
+    drag = src ? { src, x: t.clientX, y: t.clientY, board: !!e.target.closest('.board, .boardwrap'), moved: false } : null;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!drag) return;
+    const t = e.touches[0];
+    if (Math.hypot(t.clientX - drag.x, t.clientY - drag.y) > 12) drag.moved = true;
+    if (drag.board && e.cancelable) e.preventDefault(); // dragging on a board must not scroll the page
+  }, { passive: false });
+  document.addEventListener('touchend', e => {
+    const d = drag; drag = null;
+    if (!d || !d.moved) return;
+    const t = e.changedTouches[0];
+    const over = document.elementFromPoint(t.clientX, t.clientY);
+    const dst = over && tapTarget(over);
+    if (!dst || dst === d.src || !d.src.isConnected) return;
+    e.preventDefault();
+    d.src.click();
+    // the first tap usually re-renders the board: find the square under the finger again
+    const again = document.elementFromPoint(t.clientX, t.clientY);
+    const dst2 = again && tapTarget(again);
+    if (dst2) dst2.click();
+  }, { passive: false });
+  // Mouse: drag and drop with the same meaning
+  let mdrag = null;
+  document.addEventListener('mousedown', e => {
+    const area = $('#gamearea');
+    mdrag = area && area.contains(e.target) && !e.target.closest('[data-nodrag]') ? { src: tapTarget(e.target), x: e.clientX, y: e.clientY } : null;
+  });
+  document.addEventListener('mouseup', e => {
+    const d = mdrag; mdrag = null;
+    if (!d || !d.src || Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12) return;
+    const dst = tapTarget(e.target);
+    if (!dst || dst === d.src || !d.src.isConnected) return;
+    d.src.click();
+    const again = document.elementFromPoint(e.clientX, e.clientY);
+    const dst2 = again && tapTarget(again);
+    if (dst2) dst2.click();
+  });
+
+  // Confirm taps: the main action buttons need a second tap, so a stray touch never submits.
+  let armed = null;
+  const keyOf = b => b.id || b.dataset.confirmKey || b.textContent.trim().slice(0, 40);
+  const isCommit = b => b.tagName === 'BUTTON' && b.closest('#gamearea') && !b.hasAttribute('data-noconfirm') &&
+    (b.classList.contains('red') || b.classList.contains('gold') || /^(submit|confirm|lock|place|play|bet|call|fold|raise|all.?in|send|go|guess|answer|vote|buy|sell|pass|accept|choose|done|finish)\b/i.test(b.textContent.trim()));
+  document.addEventListener('click', e => {
+    if (!confirmOn()) return;
+    const b = e.target.closest && e.target.closest('button');
+    if (!b || !isCommit(b)) return;
+    const k = keyOf(b);
+    if (armed && armed.k === k && Date.now() - armed.t < 4000) { armed = null; $$('.armed').forEach(x => x.classList.remove('armed')); return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    $$('.armed').forEach(x => x.classList.remove('armed'));
+    armed = { k, t: Date.now() }; b.classList.add('armed');
+    setTimeout(() => { if (armed && armed.k === k && Date.now() - armed.t >= 3900) { armed = null; $$('.armed').forEach(x => x.classList.remove('armed')); } }, 4000);
+  }, true);
+  const reArm = () => { if (!armed) return; $$('#gamearea button').forEach(b => { if (keyOf(b) === armed.k) b.classList.add('armed'); }); };
+
+  // Switching apps on a phone silently kills the connection: check it when we come back.
+  let lastRoomAt = 0;
+  socket.on('room', () => { lastRoomAt = Date.now(); });
+  function wake() {
+    if (document.visibilityState !== 'visible') return;
+    if (!socket.connected) { socket.connect(); return; }
+    if (route.page === 'room') {
+      const asked = Date.now();
+      socket.emit('join', { code: route.code });
+      setTimeout(() => { if (lastRoomAt < asked && document.visibilityState === 'visible') { socket.disconnect(); socket.connect(); } }, 2500);
+    } else socket.emit('watchLobby');
+  }
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('pageshow', e => { if (e.persisted) wake(); });
+  window.addEventListener('online', wake);
 
   render();
 })();

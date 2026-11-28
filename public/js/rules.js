@@ -9,7 +9,7 @@ const ART = {
   'big-or-small': 'arrows', 'question-and-truth': 'question', 'sniper-holdem': 'target', 'remove-one': 'cards', 'triple-dice': 'dice',
   'equation-pyramid': 'pyramid', 'wall-go-2': 'wall', 'point-omok': 'stones', 'card-janggi': 'chess', 'color-link': 'link', 'memory-poker': 'cards',
 };
-const SOURCES = `Rules adapted from the show and from community rule write-ups at devilstable.app, episode transcripts (scrapsfromtheloft.com) and the Point Gomoku fan project. Where the show left details unclear, this site picks a sensible interpretation.`;
+const SOURCES = `Rules follow the shows and community rule write-ups (devilstable.app, genius-home-game, episode transcripts).`;
 
 const RULES = {
   'nine-mens-morris': {

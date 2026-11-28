@@ -161,7 +161,7 @@ P['card-janggi'] = B => {
 
 /* ---------- Color Link ---------- */
 function linkSolver(board) {
-  const N = 10, used = new Set(), paths = {};
+  const N = Math.round(Math.sqrt(board.length)), MIN = N <= 6 ? 5 : 6, used = new Set(), paths = {};
   const colors = [...new Set(board.filter(x => x !== null))];
   const pieceCells = col => board.map((x, i) => x === col ? i : -1).filter(i => i >= 0);
   colors.sort((a, b) => { const d = c => { const p = pieceCells(c); return p.length === 2 ? Math.abs(Math.floor(p[0] / N) - Math.floor(p[1] / N)) + Math.abs(p[0] % N - p[1] % N) : 0; }; return d(a) - d(b); });
@@ -171,12 +171,12 @@ function linkSolver(board) {
     let found = null; const stack = [[start]]; let iter = 0;
     while (stack.length && !found && iter++ < 30000) {
       const path = stack.pop(), last = path[path.length - 1];
-      if (path.length >= 6 && ((goal !== undefined && last === goal) || (goal === undefined && board[last] === null))) { found = path; break; }
+      if (path.length >= MIN && ((goal !== undefined && last === goal) || (goal === undefined && board[last] === null))) { found = path; break; }
       if (path.length > 22) continue;
       for (const n2 of sh(nb(last))) {
         if (path.includes(n2) || used.has(n2)) continue;
         if (board[n2] !== null && n2 !== goal) continue;
-        if (n2 === goal && path.length + 1 < 6) continue;
+        if (n2 === goal && path.length + 1 < MIN) continue;
         stack.push([...path, n2]);
       }
     }
@@ -190,11 +190,11 @@ P['color-link'] = B => {
   if (v.phase === 'chooseFirst') return { type: 'chooseFirst', first: B.seat };
   if (v.phase === 'prove') { const p = linkSolver(s.board); return p ? { type: 'proof', paths: p } : { type: 'giveUp' }; }
   if (v.phase !== 'place') return null;
-  if (B.lvl === 3 && !v.opening && Math.random() < .5 && !linkSolver(s.board)) return { type: 'impossible' };
-  const colsLeft = range(14).filter(c => s.remaining[c] > 0);
+  if (B.lvl === 3 && !v.opening && v.lastPlacer !== null && Math.random() < .5 && !linkSolver(s.board)) return { type: 'impossible' };
+  const colsLeft = range(s.remaining.length).filter(c => s.remaining[c] > 0);
   const need = v.opening ? 1 : colsLeft.length >= 2 ? 2 : 1;
   for (let t = 0; t < 30; t++) {
-    const cols = sh(colsLeft).slice(0, need), empt = sh(range(100).filter(i => s.board[i] === null));
+    const cols = sh(colsLeft).slice(0, need), empt = sh(range(s.board.length).filter(i => s.board[i] === null));
     const items = cols.map((c, k) => ({ i: empt[k], c }));
     const a = { type: 'place', items };
     const c = B.test(a); if (!c) continue;

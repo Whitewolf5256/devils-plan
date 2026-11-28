@@ -177,11 +177,23 @@ const gradation = {
   },
   view(s, seat) {
     const inDuel = s.duel.includes(seat);
+    const reveal = s.phase === 'duelOver' || s.over;
+    // Only shades are public: nobody learns which of the two same-shade boxes was played, or any number, until the duel ends.
+    const shadeLeft = {};
+    s.duel.forEach(i => { const c = {}; SHADES.forEach((sh, k) => { if (!(s.played[i] || [])[k]) c[sh] = (c[sh] || 0) + 1; }); shadeLeft[i] = c; });
+    const history = s.history.map(h => {
+      const O = s.duel.find(i => i !== h.leader);
+      const out = { round: h.round, leader: h.leader, lshade: SHADES[h.lbox], ashade: SHADES[h.abox], w: h.w };
+      if (reveal) Object.assign(out, { lbox: h.lbox, abox: h.abox, lv: h.lv, av: h.av });
+      else if (seat === h.leader) Object.assign(out, { lbox: h.lbox, lv: h.lv });
+      else if (seat === O) Object.assign(out, { abox: h.abox, av: h.av });
+      return out;
+    });
     return {
       n: s.n, duel: s.duel, waiting: s.waiting, phase: s.phase, leader: s.leader, shades: SHADES, duelNo: s.duelNo, round: s.roundNo,
-      myRow: inDuel ? s.rows[seat] : null, rowDone: s.duel.map(i => !!s.rows[i]), played: s.played, points: s.points,
+      myRow: inDuel ? s.rows[seat] : null, rowDone: s.duel.map(i => !!s.rows[i]), myPlayed: inDuel ? s.played[seat] || Array(7).fill(false) : null, shadeLeft, points: s.points,
       leadShade: s.phase === 'answer' ? SHADES[s.lead] : null, myLead: s.phase === 'answer' && seat === s.leader ? s.lead : null,
-      history: s.history, duelWins: s.duelWins, rows: s.phase === 'duelOver' || s.over ? s.lastRows : null, deadline: s.deadline,
+      history, duelWins: s.duelWins, rows: reveal ? s.lastRows : null, deadline: s.deadline,
       over: s.over, result: s.result, log: s.log.slice(-30),
     };
   },
@@ -199,7 +211,7 @@ function gradResolve(s, ans, now) {
   const w = a > b ? L : b > a ? O : null;
   if (w !== null) s.points[w]++;
   s.history.push({ round: s.roundNo, leader: L, lbox: s.lead, abox: ans, lv: a, av: b, w });
-  log(s, `Round ${s.roundNo}: ${s.names[L]} ${a} vs ${s.names[O]} ${b}${w === null ? ' — equal' : ` — ${s.names[w]} scores`}.`);
+  log(s, `Round ${s.roundNo}: ${s.names[L]} ${SHADES[s.lead]} vs ${s.names[O]} ${SHADES[ans]}${w === null ? ' — equal' : ` — ${s.names[w]} scores`}.`);
   if (w !== null) s.leader = w;
   if (s.roundNo < 7) { s.roundNo++; s.phase = 'lead'; s.deadline = s.timer ? now + s.timer * 1000 : null; return; }
   s.lastRows = Object.assign({}, s.rows);

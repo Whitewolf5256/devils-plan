@@ -1,7 +1,7 @@
 {
-  "name": "devils-plan-game-room",
+  "name": "game-collections",
   "version": "1.0.0",
-  "description": "Online and pass-and-play recreations of 60 games from The Devil's Plan (Seasons 1-3).",
+  "description": "Netflix-style collection of game-show games (The Devil's Plan, The Genius) - online, pass-and-play and vs bots.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

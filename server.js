@@ -118,7 +118,7 @@ function publicRoomList() {
 }
 function pushRoomList() { io.to('lobby').emit('roomList', publicRoomList()); }
 
-function leaveCurrent(socket) {
+function leaveCurrent(socket, explicit = true) {
   const code = socket.data.room;
   if (!code) return;
   const room = rooms.get(code);
@@ -131,9 +131,19 @@ function leaveCurrent(socket) {
   if (!stillHere) {
     const seat = room.seatOf(pid);
     if (seat >= 0) {
-      if (room.phase === 'lobby') {
+      if (room.phase === 'lobby' && explicit) {
         room.players.splice(seat, 1);
         room.addChat('', `${socket.data.name} left.`, true);
+      } else if (room.phase === 'lobby') {
+        // Phones drop the connection when you switch apps: keep the seat for a while.
+        room.players[seat].connected = false;
+        room.addChat('', `${socket.data.name} lost connection.`, true);
+        setTimeout(() => {
+          const i = room.seatOf(pid);
+          if (i >= 0 && room.phase === 'lobby' && !room.players[i].connected) {
+            room.players.splice(i, 1); room.broadcast(); pushRoomList();
+          }
+        }, 120 * 1000);
       } else {
         room.players[seat].connected = false;
         room.addChat('', `${socket.data.name} disconnected.`, true);
@@ -286,6 +296,18 @@ io.on('connection', socket => {
 
   socket.on('leave', guard(() => leaveCurrent(socket)));
 
+  // Which of these rooms can I go back to?
+  socket.on('myRooms', guard(codes => {
+    const out = [];
+    for (const c of (Array.isArray(codes) ? codes : []).slice(0, 12)) {
+      const r = rooms.get(String(c).toUpperCase());
+      if (!r) continue;
+      const mine = r.local ? r.hostPid === socket.data.pid : r.seatOf(socket.data.pid) >= 0;
+      if (mine) out.push({ code: r.code, gameId: r.gameId, name: r.game.name, phase: r.phase, local: !!r.local, players: r.players.length });
+    }
+    socket.emit('myRooms', out);
+  }));
+
   const myRoom = () => {
     const room = rooms.get(socket.data.room);
     if (!room) throw new Error('You are not in a room');
@@ -387,7 +409,7 @@ io.on('connection', socket => {
     room.broadcast();
   }));
 
-  socket.on('disconnect', () => leaveCurrent(socket));
+  socket.on('disconnect', () => leaveCurrent(socket, false));
 });
 
 /* Timers: games with a tick() function get called regularly */
@@ -413,6 +435,6 @@ setInterval(() => {
 }, 60 * 1000);
 
 server.listen(PORT, () => {
-  console.log(`\n  THE DEVIL'S PLAN - Game Room`);
+  console.log(`\n  GAME COLLECTIONS`);
   console.log(`  Listening on http://localhost:${PORT}\n`);
 });

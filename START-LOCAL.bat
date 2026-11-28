@@ -1,4 +1,4 @@
 @echo off
-title The Devil's Plan - Local
+title Game Collections - Local
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0start-local.ps1"
 pause

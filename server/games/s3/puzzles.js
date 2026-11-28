@@ -11,8 +11,8 @@ function genCubes() {
     cells.sort((a, b) => (Math.abs(a[0] - c) + Math.abs(a[1] - c)) - (Math.abs(b[0] - c) + Math.abs(b[1] - c)));
     for (const [r, q] of cells) {
       const d = Math.abs(r - c) + Math.abs(q - c);
-      if (d < 1) { h[r][q] = rint(4, 6); continue; }
       const inner = [[r + Math.sign(c - r), q], [r, q + Math.sign(c - q)]].filter(([a, b]) => (a !== r || b !== q) && Math.abs(a - c) + Math.abs(b - c) < d);
+      if (!inner.length) { h[r][q] = rint(4, 6); continue; }
       const cap = Math.min(...inner.map(([a, b]) => h[a][b]));
       h[r][q] = Math.max(0, cap - rint(0, 2));
     }

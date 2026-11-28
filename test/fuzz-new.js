@@ -54,7 +54,7 @@ const gen = {
 let failures = 0, finished = 0, total = 0;
 const ids = process.argv[2] ? process.argv[2].split(',') : Object.keys(gen);
 for (const id of ids) {
-  const g = GAMES[id]; if (!g) { console.log('?? missing', id); failures++; continue; }
+  const g = GAMES[id]; if (!g) continue;
   const counts = [...new Set([g.min, Math.min(g.max, Math.max(g.min, 4)), Math.min(g.max, 7)])];
   let done = 0, runs = 0;
   for (const n of counts) for (let trial = 0; trial < 4; trial++) {

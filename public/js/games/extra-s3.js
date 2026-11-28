@@ -69,7 +69,7 @@ GameUI['gradation'] = {
     const me = ctx.seat, ui = ctx.ui;
     const SH = { black: '#0b0b0b', silver: '#9fa3ad', grey: '#5d6068', white: '#f2f0ea' };
     const inDuel = v.duel.includes(me), opp = v.duel.find(i => i !== me);
-    const box = (shade, val, attrs = '', cls = '') => `<div ${attrs} class="${cls}" style="width:54px;height:64px;border-radius:6px;background:${SH[shade]};border:2px solid ${cls.includes('sel') ? 'var(--gold)' : 'rgba(255,255,255,.2)'};display:inline-flex;align-items:center;justify-content:center;font-family:var(--display);font-size:30px;color:${shade === 'white' || shade === 'silver' ? '#111' : '#fff'};cursor:${attrs ? 'pointer' : 'default'}">${val ?? ''}</div>`;
+    const box = (shade, val, attrs = '', cls = '') => `<div ${attrs} class="${cls}" style="width:min(54px,10vw);height:min(64px,12vw);border-radius:6px;background:${SH[shade]};border:2px solid ${cls.includes('sel') ? 'var(--gold)' : 'rgba(255,255,255,.2)'};display:inline-flex;align-items:center;justify-content:center;font-family:var(--display);font-size:min(30px,6vw);color:${shade === 'white' || shade === 'silver' ? '#111' : '#fff'};cursor:${attrs ? 'pointer' : 'default'}">${val ?? ''}</div>`;
     let body = '', msg;
     if (v.over) msg = 'Game over';
     else if (!inDuel) msg = `${ctx.name(v.duel[0])} vs ${ctx.name(v.duel[1])} — you wait for the winner.`;
@@ -80,15 +80,16 @@ GameUI['gradation'] = {
     if (inDuel && v.phase === 'rows' && !v.myRow && !v.over) {
       ui.row = ui.row || [0, 0, 1, 1, 2, 2, 3];
       const total = ui.row.reduce((t, x) => t + x, 0);
-      body += `<div class="box"><h4>Your row · total ${total}/30</h4><div class="row" style="gap:8px">${v.shades.map((sh, i) => `<div class="col" style="align-items:center;gap:4px"><button class="btn sm" data-up="${i}">▲</button>${box(sh, ui.row[i])}<button class="btn sm" data-dn="${i}">▼</button></div>`).join('')}</div>
+      body += `<div class="box"><h4>Your row · total ${total}/30</h4><div class="row" style="gap:4px;flex-wrap:nowrap">${v.shades.map((sh, i) => `<div class="col" style="align-items:center;gap:4px;min-width:0"><button class="btn sm" style="padding:6px 0;width:min(54px,10vw);justify-content:center" data-up="${i}">▲</button>${box(sh, ui.row[i])}<button class="btn sm" style="padding:6px 0;width:min(54px,10vw);justify-content:center" data-dn="${i}">▼</button></div>`).join('')}</div>
         <div class="row" style="margin-top:10px"><button class="btn gold" id="g-lock">Lock row</button><span class="muted small">Two cubes of each number 0–9.</span></div></div>`;
     }
     if (inDuel && v.myRow) {
       const canPlay = !v.over && ((v.phase === 'lead' && v.leader === me) || (v.phase === 'answer' && v.leader !== me));
-      body += `<div class="box"><h4>Your boxes${canPlay ? ' — tap one to play it' : ''}</h4><div class="row" style="gap:8px">${v.shades.map((sh, i) => v.played[me][i] ? `<div style="width:54px;height:64px;opacity:.15">${box(sh, v.myRow[i])}</div>` : box(sh, v.myRow[i], canPlay ? `data-box="${i}"` : '', v.myLead === i ? 'sel' : '')).join('')}</div></div>`;
-      body += `<div class="box" style="margin-top:10px"><h4>${esc(ctx.name(opp))}'s boxes</h4><div class="row" style="gap:8px">${v.shades.map((sh, i) => `<div style="opacity:${v.played[opp] && v.played[opp][i] ? .15 : 1}">${box(sh, '?')}</div>`).join('')}</div></div>`;
+      body += `<div class="box"><h4>Your boxes${canPlay ? ' — tap one to play it' : ''}</h4><div class="row" style="gap:4px;flex-wrap:nowrap">${v.shades.map((sh, i) => v.myPlayed[i] ? `<div style="opacity:.15">${box(sh, v.myRow[i])}</div>` : box(sh, v.myRow[i], canPlay ? `data-box="${i}"` : '', v.myLead === i ? 'sel' : '')).join('')}</div></div>`;
+      const ol = v.shadeLeft[opp] || {};
+      body += `<div class="box" style="margin-top:10px"><h4>${esc(ctx.name(opp))} still holds</h4><div class="row" style="gap:12px">${['black', 'silver', 'grey', 'white'].map(sh => `<div class="col" style="align-items:center;gap:4px;opacity:${ol[sh] ? 1 : .25}">${box(sh, '?')}<span class="small">×${ol[sh] || 0}</span></div>`).join('')}</div><div class="muted small" style="margin-top:6px">You only see shades — which box of a pair they used, and every number, stays hidden until the duel ends.</div></div>`;
     }
-    const hist = v.history && v.history.length ? `<div class="box" style="margin-top:12px"><h4>Duel ${v.duelNo}</h4><table class="t"><tr><th>#</th><th>Leader</th><th>Lead</th><th>Answer</th><th>Point</th></tr>${v.history.map(h => `<tr><td>${h.round}</td><td>${esc(ctx.name(h.leader))}</td><td>${v.shades[h.lbox]} ${h.lv}</td><td>${v.shades[h.abox]} ${h.av}</td><td>${h.w === null ? '—' : esc(ctx.name(h.w))}</td></tr>`).join('')}</table></div>` : '';
+    const hist = v.history && v.history.length ? `<div class="box" style="margin-top:12px"><h4>Duel ${v.duelNo}</h4><table class="t"><tr><th>#</th><th>Leader</th><th>Lead</th><th>Answer</th><th>Point</th></tr>${v.history.map(h => `<tr><td>${h.round}</td><td>${esc(ctx.name(h.leader))}</td><td>${h.lshade}${h.lv != null ? ` <b>${h.lv}</b>` : ''}</td><td>${h.ashade}${h.av != null ? ` <b>${h.av}</b>` : ''}</td><td>${h.w === null ? '—' : esc(ctx.name(h.w))}</td></tr>`).join('')}</table></div>` : '';
     const rows = v.rows ? `<div class="box" style="margin-top:12px"><h4>Rows revealed</h4>${Object.entries(v.rows).map(([i, r]) => `<div class="small muted">${esc(ctx.name(+i))}</div><div class="row" style="gap:6px">${r.map((x, k) => box(v.shades[k], x)).join('')}</div>`).join('')}</div>` : '';
     el.innerHTML = statusBar(msg, v.deadline, `<span class="tag">Duel ${v.duelNo} · round ${v.round}/7</span>`, !body) +
       `<div class="score-row">${v.duel.map(i => nameChip(ctx, i, `<b>${v.points[i] ?? 0}</b> pts · ${v.duelWins[i]} duel${v.duelWins[i] === 1 ? '' : 's'}`, v.leader === i ? 'turn' : '')).join('')}${v.waiting !== null ? nameChip(ctx, v.waiting, `waiting · ${v.duelWins[v.waiting]} duels`) : ''}</div>` + body + hist + rows;

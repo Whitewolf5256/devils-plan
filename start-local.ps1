@@ -9,7 +9,7 @@ while ($port -lt 3020 -and (Get-NetTCPConnection -LocalPort $port -State Listen 
 $env:PORT = "$port"
 $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254*' -and $_.PrefixOrigin -ne 'WellKnown' } | Select-Object -First 1).IPAddress
 Write-Host ""
-Write-Host "  THE DEVIL'S PLAN - running on this PC" -ForegroundColor Red
+Write-Host "  GAME COLLECTIONS - running on this PC" -ForegroundColor Red
 Write-Host "  This computer:        http://localhost:$port" -ForegroundColor Yellow
 if ($ip) { Write-Host "  Same Wi-Fi devices:   http://${ip}:$port" -ForegroundColor Yellow }
 Write-Host "  Keep this window open. Close it to stop."

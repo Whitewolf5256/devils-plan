@@ -65,7 +65,7 @@ for ($i = 0; $i -lt 90 -and -not $url; $i++) {
 }
 if ($url) {
   Say ""
-  Say "  THE DEVIL'S PLAN is online!" Red
+  Say "  GAME COLLECTIONS is online!" Red
   Say "  Share this link with your friends:  $url" Yellow
   Say "  (The link can take up to 30 seconds to start working.)"
   Say "  Keep this window open. Close it to stop the server."

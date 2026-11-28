@@ -35,4 +35,9 @@ function add(g, meta) {
   if (extra) { if (!g.active) g.active = extra.active; if (g.secret === undefined) g.secret = !!extra.secret; }
   GAMES[g.id] = g;
 }
+/* Removed from the collection on request: every adapted game (rules never fully published),
+   the cooperative games, Season 3's stock market and Auction Bingo. */
+const REMOVED = ['secret-vault', 'hidden-word', 'mystery-stock-market', 'either-or', 'lay-the-grass', 'crooked-cops', 'unknown', 'halloween-monster',
+  'treasure-island', 'find-the-key', 'virus-game', 'rules-race', 'laying-grass', 'double-sided-poker', 'sun-moon-star', 'cooperative-puzzle', 'auction-bingo'];
+REMOVED.forEach(id => delete GAMES[id]);
 module.exports = GAMES;
