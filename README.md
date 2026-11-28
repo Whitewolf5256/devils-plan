@@ -1,4 +1,4 @@
-﻿# The Devil's Plan: Game Room
+# The Devil's Plan: Game Room
 
 This site lets you play **60 games from all three seasons of The Devil's Plan** in a web browser:
 
