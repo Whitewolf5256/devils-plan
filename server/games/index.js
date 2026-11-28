@@ -1,22 +1,38 @@
+/* Game registry. `meta` describes where each game appeared on the show. */
+const ACTIVE = require('./active');
 const list = [
-  require('./nineMensMorris'),
-  require('./hexagon'),
-  require('./blindGomoku'),
-  require('./secretNumber'),
-  require('./wallGo'),
-  require('./baghChal'),
-  require('./bigOrSmall'),
-  require('./questionAndTruth'),
-  require('./sniperHoldem'),
-  require('./removeOne'),
-  require('./tripleDice'),
-  require('./equationPyramid'),
-  require('./wallGo2'),
-  require('./pointOmok'),
-  require('./cardJanggi'),
-  require('./colorLink'),
-  require('./memoryPoker'),
+  // ---- Season 1 ----
+  ['nineMensMorris', { day: 7, type: 'Final' }],
+  ['hexagon', { day: 7, type: 'Final' }],
+  ['blindGomoku', { day: 5, type: 'Hidden stage' }],
+  ['secretNumber', { day: 3, type: 'Main match' }],
+  // ---- Season 2 ----
+  ['wallGo', { day: 5, type: 'Prison match' }],
+  ['baghChal', { day: 7, type: 'Final' }],
+  ['bigOrSmall', { day: 7, type: 'Final' }],
+  ['questionAndTruth', { day: 7, type: 'Final' }],
+  ['sniperHoldem', { day: 3, type: 'Prison match' }],
+  ['removeOne', { day: 1, type: 'Prison match' }],
+  ['tripleDice', { day: 4, type: 'Prison match' }],
+  ['equationPyramid', { day: 6, type: 'Prison match' }],
+  // ---- Season 3 ----
+  ['wallGo2', { day: 4, type: 'Prison match' }],
+  ['pointOmok', { day: 7, type: 'Exile match' }],
+  ['cardJanggi', { day: 7, type: 'Final' }],
+  ['colorLink', { day: 7, type: 'Final' }],
+  ['memoryPoker', { day: 1, type: 'Mini-game' }],
 ];
+const EXTRA = (() => { try { return require('./extra'); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; return []; } })();
+
 const GAMES = {};
-list.forEach((g, i) => { g.order = i + 1; GAMES[g.id] = g; });
+let order = 0;
+for (const [file, meta] of list) add(require('./' + file), meta);
+for (const g of EXTRA) add(g, g.meta || {});
+function add(g, meta) {
+  g.order = ++order;
+  g.meta = Object.assign({}, g.meta, meta);
+  const extra = ACTIVE[g.id];
+  if (extra) { if (!g.active) g.active = extra.active; if (g.secret === undefined) g.secret = !!extra.secret; }
+  GAMES[g.id] = g;
+}
 module.exports = GAMES;

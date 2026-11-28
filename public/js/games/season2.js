@@ -25,8 +25,8 @@ function renderWallGo(el, v, ctx) {
     if (t === 'h') return `<line x1="${M + b * S + 3}" y1="${M + (a + 1) * S}" x2="${M + (b + 1) * S - 3}" y2="${M + (a + 1) * S}" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" ${attrs}/>`;
     return `<line x1="${M + (b + 1) * S}" y1="${M + a * S + 3}" x2="${M + (b + 1) * S}" y2="${M + (a + 1) * S - 3}" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" ${attrs}/>`;
   };
-  v.walls.forEach(k => svg += wallLine(k, k === v.lastWall ? '#ff2d3f' : '#e8e2d6', 7));
-  svg += `<rect x="${M}" y="${M}" width="${S * N}" height="${S * N}" fill="none" stroke="#c8102e" stroke-width="3"/>`;
+  v.walls.forEach(k => svg += wallLine(k, k === v.lastWall ? '#f6e3a1' : '#e8e2d6', 7));
+  svg += `<rect x="${M}" y="${M}" width="${S * N}" height="${S * N}" fill="none" stroke="#d4af37" stroke-width="3"/>`;
   // pieces
   v.pieces.forEach((p, pi) => {
     if (!p.placed) return;
@@ -97,7 +97,7 @@ GameUI['bagh-chal'] = {
       const last = v.last && v.last.to === i;
       if (x === 'T') svg += `<g ${can ? `class="hl" data-from="${i}"` : ''}><circle cx="${X(i)}" cy="${Y(i)}" r="28" fill="#e07a1f" stroke="${sel ? '#fff' : last ? '#c9a45c' : '#000'}" stroke-width="${sel ? 4 : 2.5}"/>
         <text x="${X(i)}" y="${Y(i) + 9}" text-anchor="middle" font-size="26" pointer-events="none">🐯</text></g>`;
-      else svg += `<g ${can ? `class="hl" data-from="${i}"` : ''}><circle cx="${X(i)}" cy="${Y(i)}" r="22" fill="#f1ede4" stroke="${sel ? '#c8102e' : last ? '#c9a45c' : '#000'}" stroke-width="${sel ? 4 : 2}"/>
+      else svg += `<g ${can ? `class="hl" data-from="${i}"` : ''}><circle cx="${X(i)}" cy="${Y(i)}" r="22" fill="#f1ede4" stroke="${sel ? '#d4af37' : last ? '#c9a45c' : '#000'}" stroke-width="${sel ? 4 : 2}"/>
         <text x="${X(i)}" y="${Y(i) + 8}" text-anchor="middle" font-size="20" pointer-events="none">🐐</text></g>`;
     });
     svg += '</svg>';
@@ -414,7 +414,7 @@ GameUI['equation-pyramid'] = {
     const tile = i => {
       const t = b.tiles[i], k = picks.indexOf(i);
       return `<div class="hl" data-pick="${i}" style="width:84px;height:84px;margin:4px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;border-radius:6px;cursor:${c.myFloor ? 'pointer' : 'default'};
-        background:${k >= 0 ? '#5e0a14' : 'linear-gradient(180deg,#1d1d25,#121218)'};border:2px solid ${k >= 0 ? '#c9a45c' : '#c8102e'};position:relative">
+        background:${k >= 0 ? '#3d2f08' : 'linear-gradient(180deg,#1d1d25,#121218)'};border:2px solid ${k >= 0 ? '#c9a45c' : '#d4af37'};position:relative">
         <span style="position:absolute;top:4px;left:7px;font-size:11px;color:#8f8b96">${b.letters[i]}</span>
         ${k >= 0 ? `<span style="position:absolute;top:4px;right:7px;font-size:12px;color:#c9a45c">#${k + 1}</span>` : ''}
         <span style="font-family:var(--display);font-size:28px;font-weight:900">${esc(t.op)}${t.n}</span></div>`;

@@ -1,9 +1,14 @@
 /* Rules and blurbs for each game. Researched from show transcripts and fan rule references (see sources). */
 const SEASONS = [
-  { n: 1, title: "The Devil's Plan", year: '2023', kr: '데블스 플랜' },
-  { n: 2, title: 'Death Room', year: '2025', kr: '데스룸' },
-  { n: 3, title: 'Dead Again', year: '2026', kr: '데드 어게인' },
+  { n: 1, title: "The Devil's Plan", year: '2023', sub: 'Season 1' },
+  { n: 2, title: 'Death Room', year: '2025', sub: 'Season 2' },
+  { n: 3, title: 'Dead Again', year: '2026', sub: 'Season 3' },
 ];
+const ART = {
+  'nine-mens-morris': 'morris', 'hexagon': 'hex', 'blind-gomoku': 'stones', 'secret-number': 'number:?', 'wall-go': 'wall', 'bagh-chal': 'tiger',
+  'big-or-small': 'arrows', 'question-and-truth': 'question', 'sniper-holdem': 'target', 'remove-one': 'cards', 'triple-dice': 'dice',
+  'equation-pyramid': 'pyramid', 'wall-go-2': 'wall', 'point-omok': 'stones', 'card-janggi': 'chess', 'color-link': 'link', 'memory-poker': 'cards',
+};
 const SOURCES = `Rules adapted from the show and from community rule write-ups at devilstable.app, episode transcripts (scrapsfromtheloft.com) and the Point Gomoku fan project. Where the show left details unclear, this site picks a sensible interpretation.`;
 
 const RULES = {

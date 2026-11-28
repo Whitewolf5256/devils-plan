@@ -33,7 +33,7 @@ function legal(s, owner) {
 }
 
 module.exports = {
-  id: 'card-janggi', name: 'Card Janggi', season: 3, min: 2, max: 2,
+  id: 'card-janggi', name: 'Card Chess', season: 3, min: 2, max: 2,
   options: [
     { key: 'timer', label: 'Decision timer', default: 60, choices: [{ value: 0, label: 'None' }, { value: 30, label: '30s' }, { value: 60, label: '60s' }, { value: 120, label: '120s' }] },
   ],

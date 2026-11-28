@@ -16,7 +16,7 @@ app.get('/api/games', (req, res) => res.json(gameCatalog()));
 
 function gameCatalog() {
   return Object.values(GAMES).map(g => ({
-    id: g.id, name: g.name, season: g.season, min: g.min, max: g.max, options: g.options || [],
+    id: g.id, name: g.name, season: g.season, min: g.min, max: g.max, options: g.options || [], meta: g.meta || {}, order: g.order, secret: !!g.secret,
   }));
 }
 
@@ -73,13 +73,19 @@ class Room {
     if (this.chat.length > 80) this.chat.shift();
   }
   payloadFor(pid) {
-    const seat = this.seatOf(pid);
-    let view = null;
+    const owner = this.local && pid === this.hostPid;
+    const seat = owner ? 0 : this.seatOf(pid);
+    let view = null, views = null, active = null;
     if (this.state) {
-      try { view = this.game.view(this.state, seat, Date.now()); }
-      catch (e) { console.error('view error', this.gameId, e); }
+      const now = Date.now();
+      try {
+        if (owner) views = this.players.map((_, i) => this.game.view(this.state, i, now));
+        view = owner ? views[0] : this.game.view(this.state, seat, now);
+        if (this.game.active && !this.state.over) active = this.game.active(this.state, now);
+      } catch (e) { console.error('view error', this.gameId, e); }
     }
     return {
+      local: !!this.local, views, active, secret: !!this.game.secret,
       code: this.code,
       gameId: this.gameId,
       isHost: this.hostPid === pid,
@@ -133,7 +139,7 @@ function leaveCurrent(socket) {
       }
     }
     room.spectators.delete(pid);
-    if (room.hostPid === pid) {
+    if (room.hostPid === pid && !room.local) {
       const next = room.players.find(p => p.connected);
       if (next) { room.hostPid = next.pid; room.addChat('', `${next.name} is now the host.`, true); }
     }
@@ -149,6 +155,11 @@ function joinRoom(socket, room) {
   socket.data.room = room.code;
   room.sockets.add(socket);
   const seat = room.seatOf(pid);
+  if (room.local) {
+    if (pid !== room.hostPid) room.spectators.set(pid, socket.data.name);
+    room.broadcast();
+    return;
+  }
   if (seat >= 0) {
     if (!room.players[seat].connected) room.addChat('', `${socket.data.name} reconnected.`, true);
     room.players[seat].connected = true;
@@ -166,6 +177,13 @@ function joinRoom(socket, room) {
   }
   room.broadcast();
   pushRoomList();
+}
+
+function setLocalPlayers(room, names) {
+  const g = room.game;
+  let list = (Array.isArray(names) ? names : []).map(cleanName).slice(0, g.max);
+  if (!list.length) list = Array.from({ length: Math.max(g.min, Math.min(2, g.max)) }, (_, i) => `Player ${i + 1}`);
+  room.players = list.map((name, i) => ({ pid: `${room.hostPid}#${i}`, name, connected: true }));
 }
 
 function startGame(room) {
@@ -219,6 +237,24 @@ io.on('connection', socket => {
     joinRoom(socket, room);
   }));
 
+  socket.on('createLocal', guard(({ gameId, names } = {}) => {
+    if (!socket.data.pid) throw new Error('Not connected yet');
+    const g = GAMES[gameId];
+    if (!g) throw new Error('Unknown game');
+    const room = new Room(gameId, socket.data.pid, true);
+    room.local = true;
+    rooms.set(room.code, room);
+    setLocalPlayers(room, names);
+    joinRoom(socket, room);
+  }));
+
+  socket.on('localPlayers', guard(names => {
+    const room = myRoom(); hostOnly(room);
+    if (!room.local || room.phase !== 'lobby') throw new Error('Not available');
+    setLocalPlayers(room, names);
+    room.broadcast();
+  }));
+
   socket.on('join', guard(({ code } = {}) => {
     if (!socket.data.pid) throw new Error('Not connected yet');
     const room = rooms.get(String(code || '').toUpperCase().trim());
@@ -249,6 +285,7 @@ io.on('connection', socket => {
 
   socket.on('sit', guard(() => {
     const room = myRoom();
+    if (room.local) throw new Error('This is a local table');
     if (room.phase !== 'lobby') throw new Error('Wait until the game ends to take a seat');
     if (room.seatOf(socket.data.pid) >= 0) return;
     if (room.players.length >= room.game.max) throw new Error('Table is full');
@@ -307,7 +344,11 @@ io.on('connection', socket => {
   socket.on('act', guard(action => {
     const room = myRoom();
     if (room.phase !== 'playing' || !room.state) throw new Error('No game in progress');
-    const seat = room.seatOf(socket.data.pid);
+    let seat = room.seatOf(socket.data.pid);
+    if (room.local && socket.data.pid === room.hostPid) {
+      seat = Number(action && action.seat);
+      if (!(seat >= 0 && seat < room.players.length)) throw new Error('Pick a player');
+    }
     if (seat < 0) throw new Error('Spectators cannot play');
     if (room.state.over) throw new Error('The game is over');
     if (!action || typeof action !== 'object' || typeof action.type !== 'string') throw new Error('Bad action');

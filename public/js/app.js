@@ -5,20 +5,15 @@
   };
   let pid = store.get('dp_pid', null);
   if (!pid) { pid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^a-zA-Z0-9-]/g, ''); store.set('dp_pid', pid); }
-  const names = ['Hyunmoo', 'Jiyoon', 'Seokjin', 'Junbin', 'Dongmin', 'Sian', 'Eunsoo', 'Taehoon', 'Hayoung', 'Yeonseo'];
-  let myName = store.get('dp_name', '') || (names[Math.floor(Math.random() * names.length)] + Math.floor(Math.random() * 90 + 10));
+  const alias = ['Ace', 'Bishop', 'Cipher', 'Dealer', 'Echo', 'Falcon', 'Gambit', 'Hex', 'Joker', 'Knight', 'Lynx', 'Mirage', 'Nova', 'Onyx', 'Raven', 'Viper'];
+  let myName = store.get('dp_name', '') || (alias[Math.floor(Math.random() * alias.length)] + Math.floor(Math.random() * 90 + 10));
 
   const app = $('#app');
   const socket = io({ transports: ['websocket', 'polling'] });
-  let games = [];
-  let room = null;
-  let roomList = [];
-  let connected = false;
-  let clockOffset = 0;
-  let ui = {};
-  let uiKey = '';
+  let games = [], room = null, roomList = [], connected = false, clockOffset = 0;
+  let ui = {}, uiKey = '', lastChatLen = 0;
   let route = parseRoute();
-  let lastChatLen = 0;
+  const local = { seat: 0, curtain: null, shownFor: null };
 
   function parseRoute() {
     const m = location.hash.match(/^#\/room\/([A-Za-z0-9]{4})/);
@@ -45,29 +40,26 @@
   socket.on('connect', () => { connected = true; socket.emit('hello', { pid, name: myName }); renderConn(); });
   socket.on('disconnect', () => { connected = false; renderConn(); });
   socket.on('welcome', w => {
-    games = w.games;
+    games = w.games.sort((a, b) => a.season - b.season || (a.meta.day || 0) - (b.meta.day || 0) || a.order - b.order);
     if (w.pid !== pid) { pid = w.pid; store.set('dp_pid', pid); }
-    if (route.page === 'room') socket.emit('join', { code: route.code });
-    else socket.emit('watchLobby');
+    if (route.page === 'room') socket.emit('join', { code: route.code }); else socket.emit('watchLobby');
     render();
   });
   socket.on('roomList', l => { roomList = l; if (route.page === 'home') renderRooms(); });
   socket.on('toast', t => toast(t.text, t.type));
-  socket.on('noRoom', () => { go('#/'); });
+  socket.on('noRoom', () => go('#/'));
   socket.on('room', r => {
     clockOffset = r.now - Date.now();
     const key = r.code + ':' + r.matches + ':' + r.phase;
-    if (key !== uiKey) { ui = {}; uiKey = key; }
+    if (key !== uiKey) { ui = {}; uiKey = key; local.seat = 0; local.curtain = null; local.shownFor = null; }
     const firstLoad = !room || room.code !== r.code;
     room = r;
+    if (r.local) syncLocalSeat();
     if (route.page !== 'room' || route.code !== r.code) { history.replaceState(null, '', '#/room/' + r.code); route = { page: 'room', code: r.code }; }
     if (firstLoad) render(); else renderRoom();
   });
 
-  const send = a => socket.emit('act', a);
   const serverNow = () => Date.now() + clockOffset;
-
-  /* ------------ countdown updater ------------ */
   setInterval(() => {
     $$('[data-deadline]').forEach(el => {
       const ms = Number(el.dataset.deadline) - serverNow();
@@ -76,170 +68,237 @@
       el.classList.toggle('low', s <= 10);
     });
   }, 200);
+  window.addEventListener('scroll', () => { const t = $('.top'); if (t) t.classList.toggle('solid', window.scrollY > 30 || route.page === 'room'); });
 
-  /* ------------ rendering ------------ */
+  /* ---------------- local pass-and-play ---------------- */
+  function syncLocalSeat() {
+    if (room.phase !== 'playing' || !room.view || room.view.over) { local.curtain = null; return; }
+    const act = room.active || [];
+    if (!act.length || act.includes(local.seat)) {
+      if (room.secret && local.shownFor !== local.seat && !local.curtain) local.curtain = local.seat;
+      return;
+    }
+    const next = act[0];
+    if (room.secret) local.curtain = next; else { local.seat = next; local.shownFor = next; }
+  }
+  function chooseSeat(i) {
+    if (i === local.seat && !local.curtain) return;
+    if (room.secret && !(room.view && room.view.over)) { local.curtain = i; }
+    else { local.seat = i; local.shownFor = i; }
+    renderStage();
+  }
+
+  /* ---------------- shell ---------------- */
   function header() {
-    return `<header class="top">
-      <a class="brand" href="#/" id="home-link">${GEM_SVG.replace('class="gem"', 'width="30" height="30"')}<div><div class="logo">THE <b>DEVIL'S</b> PLAN</div><div class="sub">Game Room · 데블스 플랜</div></div></a>
+    return `<header class="top ${route.page === 'room' ? 'solid' : ''}">
+      <a class="brand" href="#/"><div class="logo"><span>THE</span> DEVIL'S PLAN</div></a>
+      <nav class="navlinks"><a data-jump="s1">Season 1</a><a data-jump="s2">Season 2</a><a data-jump="s3">Season 3</a><a data-jump="rooms">Open tables</a></nav>
       <div class="spacer"></div>
       <div class="who"><span class="conn ${connected ? 'on' : 'off'}" id="conn" title="${connected ? 'Connected' : 'Disconnected'}"></span>
-        <input class="input" id="name" maxlength="18" value="${esc(myName)}" title="Your display name" style="width:150px">
-      </div>
-      <form class="row" id="joinform"><input class="input code" id="joincode" maxlength="4" placeholder="CODE"><button class="btn">Join</button></form>
+        <input class="input" id="name" maxlength="18" value="${esc(myName)}" title="Your display name" style="width:140px"></div>
+      <form class="row" id="joinform"><input class="input code" id="joincode" maxlength="4" placeholder="CODE"><button class="btn white sm" style="padding:8px 14px">Join</button></form>
     </header>`;
   }
   function bindHeader() {
-    $('#name').addEventListener('change', e => {
-      myName = e.target.value.trim().slice(0, 18) || myName; store.set('dp_name', myName); socket.emit('setName', myName);
-    });
+    $('#name').addEventListener('change', e => { myName = e.target.value.trim().slice(0, 18) || myName; store.set('dp_name', myName); socket.emit('setName', myName); });
     $('#joinform').addEventListener('submit', e => {
       e.preventDefault();
       const c = $('#joincode').value.trim().toUpperCase();
       if (c.length === 4) go('#/room/' + c); else toast('Enter a 4-character room code');
     });
+    on(app, '[data-jump]', 'click', a => {
+      const go2 = () => { const t = document.getElementById('row-' + a.dataset.jump); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      if (route.page !== 'home') { go('#/'); setTimeout(go2, 150); } else go2();
+    });
   }
   function renderConn() { const c = $('#conn'); if (c) { c.className = 'conn ' + (connected ? 'on' : 'off'); c.title = connected ? 'Connected' : 'Reconnecting…'; } }
-
   function render() {
     if (route.page === 'room') {
-      if (!room) { app.innerHTML = header() + `<div class="wrap"><div class="hero"><div class="kicker">Entering room ${esc(route.code)}</div><h1 style="font-size:32px">Opening the door…</h1></div></div>`; bindHeader(); return; }
-      app.innerHTML = header() + `<div class="room" id="room"></div>`;
-      bindHeader();
-      lastChatLen = 0;
-      renderRoom();
+      if (!room) { app.innerHTML = header() + `<div class="roomwrap"><div class="center" style="padding:120px 20px"><h1 style="font-size:48px">Entering room ${esc(route.code)}…</h1></div></div>`; bindHeader(); return; }
+      app.innerHTML = header() + `<div class="roomwrap"><div class="room" id="room"></div></div>`;
+      bindHeader(); lastChatLen = 0; renderRoom();
       return;
     }
     renderHome();
   }
 
+  /* ---------------- home ---------------- */
+  const typeOf = g => (g.meta && g.meta.type) || 'Game';
+  const metaLine = g => `${g.meta && g.meta.day ? 'Day ' + g.meta.day + ' · ' : ''}${typeOf(g)}`;
+  function posterHTML(g) {
+    const R = RULES[g.id] || {};
+    return `<div class="poster" tabindex="0" data-open="${g.id}">
+      ${posterSVG(g.id, g.season, ART[g.id] || R.art)}
+      <div class="shade"></div>
+      <div class="num">S${g.season}</div>
+      ${R.adapted ? '<span class="tag violet badge">Adapted</span>' : ''}
+      <div class="ttl"><h3>${esc(g.name)}</h3><div class="m"><span class="type">${esc(typeOf(g))}</span><span>${esc(R.players || '')}</span></div></div>
+    </div>`;
+  }
   function renderHome() {
-    const bySeason = s => games.filter(g => g.season === s);
-    let idx = 0;
-    const seasons = SEASONS.map(se => `
-      <section class="season">
-        <div class="season-head"><span class="num">0${se.n}</span><div><div class="year">SEASON ${se.n} · ${se.year} · ${se.kr}</div><h2>${esc(se.title)}</h2></div></div>
-        <div class="grid">${bySeason(se.n).map(g => {
-          idx++;
-          const R = RULES[g.id] || {};
-          return `<article class="gcard">
-            <div class="no">GAME ${String(idx).padStart(2, '0')}</div>
-            <h3>${esc(g.name)}</h3>
-            <p>${esc(R.blurb || '')}</p>
-            <div class="meta"><span class="tag">${esc(R.players || '')}</span></div>
-            <div class="actions"><button class="btn red sm" data-create="${g.id}">Create room</button><button class="btn ghost sm" data-rules="${g.id}">Rules</button></div>
-          </article>`;
-        }).join('')}</div>
-      </section>`).join('');
+    const feat = games.find(g => g.id === 'wall-go') || games[0];
+    const featR = feat ? RULES[feat.id] || {} : {};
+    const rows = SEASONS.map(se => {
+      const list = games.filter(g => g.season === se.n);
+      return `<section class="rowsec" id="row-s${se.n}">
+        <div class="rowhead"><h2>${esc(se.sub)}: ${esc(se.title)}</h2><span class="sub">${se.year} · ${list.length} games</span></div>
+        <div class="rail">${list.map(posterHTML).join('')}</div></section>`;
+    }).join('');
+    const finals = games.filter(g => /Final/.test(typeOf(g)));
+    const prison = games.filter(g => /Prison|Exile|Death/.test(typeOf(g)));
+    const extraRow = (id, title, list) => list.length ? `<section class="rowsec" id="row-${id}"><div class="rowhead"><h2>${title}</h2><span class="sub">${list.length} games</span></div><div class="rail">${list.map(posterHTML).join('')}</div></section>` : '';
     app.innerHTML = header() + `
-      <div class="wrap">
-        <section class="hero">
-          ${GEM_SVG}
-          <div class="kicker" style="margin-top:18px">17 games · 3 seasons · play online</div>
-          <h1>THE <em>DEVIL'S</em> PLAN</h1>
-          <div class="kr">데블스 플랜</div>
-          <p>Every game from the show, rebuilt for the browser. Create a room, send the code to your rivals anywhere in the world, and find out who really has the sharpest mind.</p>
-          <div class="quick"><a class="btn red lg" href="#games" onclick="document.querySelector('.season').scrollIntoView({behavior:'smooth'});return false;">Choose a game</a></div>
-        </section>
-        <div class="rooms" id="rooms"></div>
-        ${seasons}
-        <div class="foot">Fan-made tribute. Not affiliated with Netflix or the producers of The Devil's Plan.<br>${esc(SOURCES)}</div>
+      <section class="hero">
+        ${heroEmblem()}
+        <div class="copy">
+          <div class="kicker">THE GAME ROOM</div>
+          <h1><span class="l1">THE</span><span class="l2">DEVIL'S PLAN</span></h1>
+          <div class="meta"><span class="match">${games.length} games</span><span>3 seasons</span><span class="box">ONLINE</span><span class="box">LOCAL</span></div>
+          <p>Every main match, prison match and final from all three seasons. Gather your rivals online, or pass one device around the table.</p>
+          <div class="ctas">
+            <button class="btn white" data-jump="s1">▶ Browse games</button>
+            ${feat ? `<button class="btn" data-open="${feat.id}">ⓘ Featured: ${esc(feat.name)}</button>` : ''}
+          </div>
+        </div>
+      </section>
+      <div class="rows">
+        <div class="rooms" id="row-rooms"><div id="rooms"></div></div>
+        ${rows}
+        ${extraRow('finals', 'The Finals', finals)}
+        ${extraRow('prison', 'Prison & Exile Matches', prison)}
+        <div class="foot">A fan-made tribute. Not affiliated with Netflix or the show's producers.<br>${esc(SOURCES)}</div>
       </div>`;
     bindHeader();
     renderRooms();
-    on(app, '[data-create]', 'click', el => socket.emit('create', { gameId: el.dataset.create }));
-    on(app, '[data-rules]', 'click', el => showRules(el.dataset.rules));
+    on(app, '[data-open]', 'click', el => showTitle(el.dataset.open));
+    on(app, '.poster', 'keydown', (el, e) => { if (e.key === 'Enter') showTitle(el.dataset.open); });
   }
-
   function renderRooms() {
     const el = $('#rooms');
     if (!el) return;
     const gname = id => (games.find(g => g.id === id) || {}).name || id;
-    el.innerHTML = `<h3>OPEN TABLES</h3>` + (roomList.length ? roomList.map(r => `
+    el.innerHTML = `<h3>Open tables</h3>` + (roomList.length ? roomList.map(r => `
       <div class="room-row"><span class="code">${esc(r.code)}</span><b>${esc(gname(r.gameId))}</b>
         <span class="muted small">host ${esc(r.host)} · ${r.players}/${r.max} players · ${r.phase === 'lobby' ? 'waiting' : 'in progress'}</span>
-        <span style="flex:1"></span><button class="btn sm ${r.phase === 'lobby' ? 'red' : ''}" data-join="${r.code}">${r.phase === 'lobby' ? 'Join' : 'Watch'}</button></div>`).join('')
-      : `<div class="muted small">No public tables right now. Create one below and share the code.</div>`);
+        <span style="flex:1"></span><button class="btn sm ${r.phase === 'lobby' ? 'gold' : ''}" data-join="${r.code}">${r.phase === 'lobby' ? 'Join' : 'Watch'}</button></div>`).join('')
+      : `<div class="muted small">No public tables right now. Pick a game below and create one, or play on this device.</div>`);
     on(el, '[data-join]', 'click', b => go('#/room/' + b.dataset.join));
   }
 
-  function showRules(id) {
-    const g = games.find(x => x.id === id) || { name: id };
+  /* ---------------- title modal ---------------- */
+  function showTitle(id, { rulesOnly } = {}) {
+    const g = games.find(x => x.id === id);
+    if (!g) return;
     const R = RULES[id] || {};
+    const defaultN = Math.max(g.min, Math.min(g.max, Number(store.get('dp_localn_' + id, 0)) || Math.min(4, g.max)));
     const bg = document.createElement('div');
     bg.className = 'modal-bg';
-    bg.innerHTML = `<div class="modal"><button class="btn sm ghost x">✕</button>
-      <div class="tag red">Season ${g.season || ''}</div><h2 style="margin-top:8px">${esc(g.name)}</h2><div class="muted">${esc(R.blurb || '')} · ${esc(R.players || '')}</div>
-      <div class="rules">${R.html || ''}<div class="src">${esc(SOURCES)}</div></div></div>`;
+    bg.innerHTML = `<div class="modal"><button class="x" aria-label="Close">✕</button>
+      <div class="banner-art">${posterSVG(g.id, g.season, ART[g.id] || R.art, { big: true })}<div class="t"><h2>${esc(g.name)}</h2></div></div>
+      <div class="body">
+        <div class="metarow"><span class="match">Season ${g.season}</span><span>${esc(metaLine(g))}</span><span class="tag">${esc(R.players || `${g.min}–${g.max} players`)}</span>${R.adapted ? '<span class="tag violet">Adapted</span>' : ''}</div>
+        <p style="font-size:16px;margin:0 0 16px">${esc(R.blurb || '')}</p>
+        ${rulesOnly ? '' : `<div class="row"><button class="btn white lg" id="m-online">▶ Play online</button><button class="btn lg" id="m-local">Play on this device</button></div>
+        <div class="localbox" id="m-localbox" hidden>
+          <div class="row" style="margin-bottom:8px"><b>Players at this table</b><span class="muted small">${g.min}–${g.max}</span><span style="flex:1"></span>
+            <button class="btn sm" id="m-minus">−</button><span id="m-n" class="roomcode">${defaultN}</span><button class="btn sm" id="m-plus">+</button></div>
+          <div class="localnames" id="m-names"></div>
+          <div class="row" style="margin-top:10px"><button class="btn gold" id="m-localgo">Set up local table</button><span class="muted small">One device, passed around. Secret information is hidden behind a hand-over screen.</span></div>
+        </div>`}
+        <div class="rules">${R.html || ''}${R.adapted ? `<div class="note">${esc(typeof R.adapted === 'string' ? R.adapted : 'The full rules were never published, so this is a close adaptation of what aired.')}</div>` : ''}<div class="src">${esc(SOURCES)}</div></div>
+      </div></div>`;
     document.body.appendChild(bg);
-    const close = () => bg.remove();
+    const close = () => { bg.remove(); document.removeEventListener('keydown', esc1); };
+    const esc1 = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', esc1);
     bg.addEventListener('click', e => { if (e.target === bg) close(); });
     $('.x', bg).addEventListener('click', close);
+    if (rulesOnly) return;
+    let n = defaultN;
+    const names = JSON.parse(store.get('dp_localnames', '[]') || '[]');
+    const drawNames = () => {
+      $('#m-n', bg).textContent = n;
+      $('#m-names', bg).innerHTML = Array.from({ length: n }, (_, i) => `<div class="row"><span class="dot" style="width:10px;height:10px;border-radius:50%;background:${seatColor(i)}"></span><input class="input" data-ln="${i}" maxlength="18" value="${esc(names[i] || (i === 0 ? myName : 'Player ' + (i + 1)))}"></div>`).join('');
+      on(bg, '[data-ln]', 'input', inp => { names[Number(inp.dataset.ln)] = inp.value; });
+    };
+    $('#m-online', bg).addEventListener('click', () => { close(); socket.emit('create', { gameId: id }); });
+    $('#m-local', bg).addEventListener('click', () => { $('#m-localbox', bg).hidden = false; drawNames(); });
+    $('#m-minus', bg).addEventListener('click', () => { n = Math.max(g.min, n - 1); drawNames(); });
+    $('#m-plus', bg).addEventListener('click', () => { n = Math.min(g.max, n + 1); drawNames(); });
+    $('#m-localgo', bg).addEventListener('click', () => {
+      const list = Array.from({ length: n }, (_, i) => (names[i] || (i === 0 ? myName : 'Player ' + (i + 1))).trim() || 'Player ' + (i + 1));
+      store.set('dp_localnames', JSON.stringify(list)); store.set('dp_localn_' + id, String(n));
+      close(); socket.emit('createLocal', { gameId: id, names: list });
+    });
   }
 
+  /* ---------------- room ---------------- */
   function makeCtx() {
+    const seat = room.local ? local.seat : room.seat;
     return {
-      seat: room.seat,
-      spectator: room.seat < 0,
-      players: room.players,
+      seat, spectator: seat < 0, players: room.players, local: room.local,
       name: i => (room.players[i] || {}).name || `Player ${i + 1}`,
-      send, ui, now: serverNow,
-      rerender: () => renderStage(),
+      send: a => socket.emit('act', room.local ? Object.assign({}, a, { seat: local.seat }) : a),
+      ui, now: serverNow, rerender: () => renderStage(),
     };
   }
-
   function renderRoom() {
     const el = $('#room');
     if (!el || !room) return render();
-    const g = games.find(x => x.id === room.gameId) || { name: room.gameId, min: 1, max: 1, options: [] };
-    if (!el.dataset.built || el.dataset.built !== room.code) {
+    const g = games.find(x => x.id === room.gameId) || { name: room.gameId, min: 1, max: 1, options: [], meta: {} };
+    if (el.dataset.built !== room.code) {
       el.dataset.built = room.code;
       el.innerHTML = `
         <div class="col" style="min-width:0">
           <div class="panel stage">
-            <div class="panel-h"><h2>${esc(g.name)}</h2><span class="tag red">Season ${g.season}</span><span style="flex:1"></span>
-              <span class="muted small">ROOM</span><span class="roomcode">${esc(room.code)}</span>
-              <button class="btn sm" id="copylink">Copy invite</button><button class="btn sm ghost" id="rulesbtn">Rules</button><button class="btn sm ghost" id="leavebtn">Leave</button></div>
+            <div class="panel-h"><h2>${esc(g.name)}</h2><span class="tag gold">Season ${g.season} · ${esc(metaLine(g))}</span><span style="flex:1"></span>
+              ${room.local ? '<span class="tag violet">Local table</span>' : `<span class="muted small">ROOM</span><span class="roomcode">${esc(room.code)}</span><button class="btn sm" id="copylink">Copy invite</button>`}
+              <button class="btn sm ghost" id="rulesbtn">Rules</button><button class="btn sm ghost" id="leavebtn">Leave</button></div>
             <div class="stage-b" id="stage"></div>
           </div>
         </div>
         <aside class="side">
           <div class="panel"><div class="panel-h"><h3>PLAYERS</h3></div><div class="panel-b" id="players"></div></div>
-          <div class="panel chat"><div class="panel-h"><h3>CHAT</h3></div><div class="msgs" id="msgs"></div>
-            <form id="chatform"><input class="input" id="chatin" maxlength="300" placeholder="Talk, bluff, negotiate…" autocomplete="off"><button class="btn sm">Send</button></form></div>
+          ${room.local ? '' : `<div class="panel chat"><div class="panel-h"><h3>CHAT</h3></div><div class="msgs" id="msgs"></div>
+            <form id="chatform"><input class="input" id="chatin" maxlength="300" placeholder="Talk, bluff, negotiate…" autocomplete="off"><button class="btn sm">Send</button></form></div>`}
           <div class="panel"><div class="panel-h"><h3>GAME LOG</h3></div><div class="logbox" id="log"></div></div>
         </aside>`;
-      $('#copylink').addEventListener('click', () => {
+      const cl = $('#copylink');
+      if (cl) cl.addEventListener('click', () => {
         const link = location.origin + location.pathname + '#/room/' + room.code;
         (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast('Invite link copied', 'info'), () => prompt('Copy this link', link));
       });
-      $('#rulesbtn').addEventListener('click', () => showRules(room.gameId));
+      $('#rulesbtn').addEventListener('click', () => showTitle(room.gameId, { rulesOnly: true }));
       $('#leavebtn').addEventListener('click', () => go('#/'));
-      $('#chatform').addEventListener('submit', e => { e.preventDefault(); const v = $('#chatin').value.trim(); if (v) socket.emit('chat', v); $('#chatin').value = ''; });
+      const cf = $('#chatform');
+      if (cf) cf.addEventListener('submit', e => { e.preventDefault(); const v = $('#chatin').value.trim(); if (v) socket.emit('chat', v); $('#chatin').value = ''; });
     }
     renderPlayers();
-    renderChat();
+    if (!room.local) renderChat();
     renderStage();
     const logEl = $('#log');
-    const lines = room.view && room.view.log ? room.view.log : [];
+    const v = curView();
+    const lines = v && v.log ? v.log : [];
     logEl.innerHTML = logHTML(lines) || '<div class="muted">The game log will appear here.</div>';
     logEl.scrollTop = logEl.scrollHeight;
   }
-
+  const curView = () => room.local && room.views ? room.views[local.seat] || room.view : room.view;
   function renderPlayers() {
     const el = $('#players');
+    const act = new Set(room.active || []);
     el.innerHTML = `<div class="plist">${room.players.map((p, i) => `
       <div class="pl ${p.connected ? '' : 'off'}"><span class="dot" style="background:${seatColor(i)}"></span>
         <span class="nm">${esc(p.name)}${p.you ? ' <span class="muted small">(you)</span>' : ''}</span>
-        ${p.host ? '<span class="tag gold">host</span>' : ''}${p.connected ? '' : '<span class="tag">away</span>'}
-        ${room.isHost && room.phase === 'lobby' && !p.you ? `<button class="btn sm ghost" data-kick="${i}" title="Move to spectators">✕</button>` : ''}
+        ${act.has(i) && room.phase === 'playing' ? '<span class="tag gold">to act</span>' : ''}
+        ${p.host && !room.local ? '<span class="tag gold">host</span>' : ''}${p.connected ? '' : '<span class="tag">away</span>'}
+        ${room.isHost && room.phase === 'lobby' && !p.you && !room.local ? `<button class="btn sm ghost" data-kick="${i}" title="Move to spectators">✕</button>` : ''}
       </div>`).join('')}</div>
       ${room.spectators.length ? `<div class="muted small" style="margin-top:10px">Watching: ${room.spectators.map(esc).join(', ')}</div>` : ''}`;
     on(el, '[data-kick]', 'click', b => socket.emit('kick', Number(b.dataset.kick)));
   }
-
   function renderChat() {
     const el = $('#msgs');
-    if (room.chat.length === lastChatLen && el.childElementCount) return;
+    if (!el || (room.chat.length === lastChatLen && el.childElementCount)) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     el.innerHTML = room.chat.map(m => m.system ? `<div class="sys">${esc(m.text)}</div>` : `<div><b>${esc(m.name)}:</b> ${esc(m.text)}</div>`).join('');
     if (atBottom || lastChatLen === 0) el.scrollTop = el.scrollHeight;
@@ -251,61 +310,76 @@
     if (!el || !room) return;
     const g = games.find(x => x.id === room.gameId) || { min: 1, max: 1, options: [] };
     if (room.phase === 'lobby') return renderLobby(el, g);
-    const v = room.view;
+    const v = curView();
     const Game = GameUI[room.gameId];
     const ctx = makeCtx();
     let top = '';
     if (v && v.over) {
-      top = `<div class="banner"><h2>${esc(v.result || 'Game over')}</h2>${room.isHost ? `<div class="row" style="justify-content:center"><button class="btn red" id="rematch">Play again</button><button class="btn" id="tolobby">Back to lobby</button></div>` : '<div class="muted small">Waiting for the host to start another game.</div>'}</div>`;
+      top = `<div class="banner"><h2>${esc(v.result || 'Game over')}</h2>${room.isHost ? `<div class="row" style="justify-content:center"><button class="btn gold" id="rematch">Play again</button><button class="btn" id="tolobby">Back to lobby</button></div>` : '<div class="muted small">Waiting for the host to start another game.</div>'}</div>`;
     }
-    if (ctx.spectator) top += `<div class="status idle"><span class="msg">You are watching this game.</span></div>`;
+    if (room.local) {
+      const act = new Set(room.active || []);
+      top += `<div class="seatbar"><span class="lbl">PLAYING AS</span>${room.players.map((p, i) => `<button class="btn ${i === local.seat && !local.curtain ? 'on' : 'ghost'}" data-seat="${i}"><span style="width:9px;height:9px;border-radius:50%;background:${seatColor(i)}"></span>${esc(p.name)}${act.has(i) ? '<span class="pulse"></span>' : ''}</button>`).join('')}
+        <span class="muted small" style="margin-left:auto">${room.secret ? 'Hidden info: the screen hides between players.' : 'Switches automatically to whoever must act.'}</span></div>`;
+    } else if (ctx.spectator) top += `<div class="status idle"><span class="msg">You are watching this game.</span></div>`;
     const act = document.activeElement;
     const focusId = act && act.id && el.contains(act) ? act.id : null;
     const selStart = focusId && 'selectionStart' in act ? act.selectionStart : null;
     const scrollY = window.scrollY;
     el.innerHTML = top + '<div id="gamearea"></div>';
     const area = $('#gamearea');
-    if (!v) { area.innerHTML = '<div class="muted">Loading…</div>'; }
+    if (!v) area.innerHTML = '<div class="muted">Loading…</div>';
     else if (!Game) area.innerHTML = '<div class="muted">This game has no interface yet.</div>';
     else {
       try { Game.render(area, v, ctx); }
       catch (e) { console.error(e); area.innerHTML = `<div class="status"><span class="msg">Display error: ${esc(e.message)}</span></div>`; }
     }
-    if (focusId) {
-      const f = document.getElementById(focusId);
-      if (f) { f.focus(); try { if (selStart !== null) f.setSelectionRange(selStart, selStart); } catch { } }
-    }
+    if (focusId) { const f = document.getElementById(focusId); if (f) { f.focus(); try { if (selStart !== null) f.setSelectionRange(selStart, selStart); } catch { } } }
     if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY);
     const rm = $('#rematch'); if (rm) rm.addEventListener('click', () => { socket.emit('toLobby'); socket.emit('start'); });
     const tl = $('#tolobby'); if (tl) tl.addEventListener('click', () => socket.emit('toLobby'));
+    on(el, '[data-seat]', 'click', b => chooseSeat(Number(b.dataset.seat)));
+    renderCurtain();
+  }
+  function renderCurtain() {
+    let c = $('#curtain');
+    if (local.curtain === null || !room || !room.local || room.phase !== 'playing') { if (c) c.remove(); return; }
+    if (!c) { c = document.createElement('div'); c.id = 'curtain'; c.className = 'curtain'; document.body.appendChild(c); }
+    const i = local.curtain;
+    c.innerHTML = `<div class="k">PASS THE DEVICE TO</div><div class="who">${esc((room.players[i] || {}).name || '')}</div>
+      <div class="muted">Everyone else, look away.</div><button class="btn white lg" id="reveal">I'm ${esc((room.players[i] || {}).name || '')} — show my screen</button>`;
+    $('#reveal', c).addEventListener('click', () => { local.seat = i; local.shownFor = i; local.curtain = null; c.remove(); renderRoom(); });
   }
 
   function renderLobby(el, g) {
     const R = RULES[g.id] || {};
     const n = room.players.length;
-    const inSeat = room.seat >= 0;
     const link = location.origin + location.pathname + '#/room/' + room.code;
     const opts = (g.options || []).map(o => `<label>${esc(o.label)}
       <select class="input" data-opt="${o.key}" ${room.isHost ? '' : 'disabled'}>${o.choices.map(c => `<option value="${esc(c.value)}" ${String(room.options[o.key]) === String(c.value) ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>`).join('');
     const canStart = n >= g.min && n <= g.max;
+    const localEditor = room.local ? `<div class="box"><h4>Players at this table (${n})</h4><div class="localnames">${room.players.map((p, i) => `<div class="row"><span class="dot" style="width:10px;height:10px;border-radius:50%;background:${seatColor(i)}"></span><input class="input" id="lp${i}" data-lp="${i}" maxlength="18" value="${esc(p.name)}">${n > g.min ? `<button class="btn sm ghost" data-lprm="${i}">✕</button>` : ''}</div>`).join('')}</div>
+      ${n < g.max ? '<button class="btn sm" id="lpadd" style="margin-top:8px">+ Add player</button>' : ''}</div>` : '';
     el.innerHTML = `
-      <div class="status idle"><span class="msg">Waiting for players · ${n}/${g.max} seated · needs ${g.min === g.max ? g.min : g.min + '–' + g.max}</span></div>
-      <div class="invite"><span class="muted small">INVITE</span><code>${esc(link)}</code><span class="muted small">or code</span><span class="roomcode">${esc(room.code)}</span></div>
+      <div class="status idle"><span class="msg">${room.local ? 'Local table — one device, passed around.' : 'Waiting for players'} · ${n}/${g.max} seated · needs ${g.min === g.max ? g.min : g.min + '–' + g.max}</span></div>
+      ${room.local ? localEditor : `<div class="invite"><span class="muted small">INVITE</span><code>${esc(link)}</code><span class="muted small">or code</span><span class="roomcode">${esc(room.code)}</span></div>`}
       <div class="hr"></div>
       ${opts ? `<div class="lobby-opts">${opts}</div><div class="hr"></div>` : ''}
       <div class="row">
-        ${room.isHost ? `<button class="btn red lg" id="startbtn" ${canStart ? '' : 'disabled'}>Start game</button><button class="btn" id="shufflebtn">Shuffle seats</button>
-          <label class="row small muted"><input type="checkbox" id="privbox" ${room.isPrivate ? 'checked' : ''}> Hide from open tables</label>` : '<span class="muted">The host will start the game.</span>'}
+        ${room.isHost ? `<button class="btn gold lg" id="startbtn" ${canStart ? '' : 'disabled'}>Start game</button>${room.local ? '' : `<button class="btn" id="shufflebtn">Shuffle seats</button>
+          <label class="row small muted"><input type="checkbox" id="privbox" ${room.isPrivate ? 'checked' : ''}> Hide from open tables</label>`}` : '<span class="muted">The host will start the game.</span>'}
         <span style="flex:1"></span>
-        ${inSeat ? '<button class="btn ghost" id="standbtn">Watch instead</button>' : `<button class="btn red" id="sitbtn" ${n >= g.max ? 'disabled' : ''}>Take a seat</button>`}
+        ${room.local ? '' : room.seat >= 0 ? '<button class="btn ghost" id="standbtn">Watch instead</button>' : `<button class="btn gold" id="sitbtn" ${n >= g.max ? 'disabled' : ''}>Take a seat</button>`}
       </div>
       <div class="hr"></div>
-      <div class="rules"><div class="tag red">How to play</div>${R.html || ''}</div>`;
-    on(el, '[data-opt]', 'change', () => {
-      const o = {}; $$('[data-opt]', el).forEach(s => o[s.dataset.opt] = s.value); socket.emit('options', o);
-    });
+      <div class="rules">${R.html || ''}${R.adapted ? `<div class="note">${esc(typeof R.adapted === 'string' ? R.adapted : 'Adapted from what aired.')}</div>` : ''}</div>`;
+    on(el, '[data-opt]', 'change', () => { const o = {}; $$('[data-opt]', el).forEach(s => o[s.dataset.opt] = s.value); socket.emit('options', o); });
+    const names = () => room.players.map((p, i) => { const inp = $('#lp' + i); return inp ? inp.value : p.name; });
+    on(el, '[data-lp]', 'change', () => socket.emit('localPlayers', names()));
+    on(el, '[data-lprm]', 'click', b => { const l = names(); l.splice(Number(b.dataset.lprm), 1); socket.emit('localPlayers', l); });
     const b = id => $('#' + id);
-    if (b('startbtn')) b('startbtn').addEventListener('click', () => socket.emit('start'));
+    if (b('lpadd')) b('lpadd').addEventListener('click', () => socket.emit('localPlayers', [...names(), 'Player ' + (n + 1)]));
+    if (b('startbtn')) b('startbtn').addEventListener('click', () => { if (room.local) socket.emit('localPlayers', names()); socket.emit('start'); });
     if (b('shufflebtn')) b('shufflebtn').addEventListener('click', () => socket.emit('shuffleSeats'));
     if (b('privbox')) b('privbox').addEventListener('change', e => socket.emit('privacy', e.target.checked));
     if (b('standbtn')) b('standbtn').addEventListener('click', () => socket.emit('stand'));

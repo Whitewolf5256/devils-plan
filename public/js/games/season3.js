@@ -18,10 +18,10 @@ GameUI['point-omok'] = {
       const r = Math.floor(i / N), c = i % N, cx = M + c * S, cy = M + r * S;
       const k = spots.indexOf(i);
       if (x) {
-        svg += `<circle cx="${cx}" cy="${cy}" r="13" fill="${x === 'B' ? '#111' : '#f1ede4'}" stroke="${win.has(i) ? '#c8102e' : x === 'B' ? '#555' : '#999'}" stroke-width="${win.has(i) ? 3 : 1.2}"/>`;
-        if (lastSet.has(i)) svg += `<circle cx="${cx}" cy="${cy}" r="4" fill="#c8102e"/>`;
+        svg += `<circle cx="${cx}" cy="${cy}" r="13" fill="${x === 'B' ? '#111' : '#f1ede4'}" stroke="${win.has(i) ? '#d4af37' : x === 'B' ? '#555' : '#999'}" stroke-width="${win.has(i) ? 3 : 1.2}"/>`;
+        if (lastSet.has(i)) svg += `<circle cx="${cx}" cy="${cy}" r="4" fill="#d4af37"/>`;
       } else if (k >= 0) {
-        svg += `<circle cx="${cx}" cy="${cy}" r="13" fill="rgba(200,16,46,.35)" stroke="#ff2d3f" stroke-width="2" ${selecting ? `class="hl" data-i="${i}"` : ''}/><text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="#fff" pointer-events="none">${k + 1}</text>`;
+        svg += `<circle cx="${cx}" cy="${cy}" r="13" fill="rgba(212,175,55,.3)" stroke="#f6e3a1" stroke-width="2" ${selecting ? `class="hl" data-i="${i}"` : ''}/><text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="#fff" pointer-events="none">${k + 1}</text>`;
       } else if (selecting) svg += `<circle cx="${cx}" cy="${cy}" r="13" fill="transparent" class="hl" data-i="${i}"/>`;
     });
     svg += '</svg>';
@@ -87,7 +87,7 @@ GameUI['card-janggi'] = {
     }
     if (v.last) {
       const [fr, fc] = v.last.from, [tr, tc] = v.last.to;
-      svg += `<line x1="${M + dc(fc) * S + S / 2}" y1="${M + dr(fr) * S + S / 2}" x2="${M + dc(tc) * S + S / 2}" y2="${M + dr(tr) * S + S / 2}" stroke="#c8102e" stroke-width="3" stroke-dasharray="6 5" opacity=".7"/>`;
+      svg += `<line x1="${M + dc(fc) * S + S / 2}" y1="${M + dr(fr) * S + S / 2}" x2="${M + dc(tc) * S + S / 2}" y2="${M + dr(tr) * S + S / 2}" stroke="#d4af37" stroke-width="3" stroke-dasharray="6 5" opacity=".7"/>`;
     }
     v.pieces.forEach((p, pi) => {
       if (!p.alive) return;
@@ -97,7 +97,7 @@ GameUI['card-janggi'] = {
       const attrs = cap ? `class="hl" data-to="${p.r},${p.c}"` : can ? `class="hl" data-pi="${pi}"` : '';
       const rad = p.big ? 30 : 21;
       svg += `<g ${attrs}><polygon points="${Array.from({ length: 8 }, (_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `${cx + rad * Math.cos(a)},${cy + rad * Math.sin(a)}`; }).join(' ')}"
-        fill="${p.owner === 0 ? '#9c0c1f' : '#2a3f63'}" stroke="${sel ? '#c9a45c' : cap ? '#ff2d3f' : '#000'}" stroke-width="${sel || cap ? 4 : 2}"/>
+        fill="${p.owner === 0 ? '#9c0c1f' : '#2a3f63'}" stroke="${sel ? '#c9a45c' : cap ? '#f6e3a1' : '#000'}" stroke-width="${sel || cap ? 4 : 2}"/>
         <text x="${cx}" y="${cy + (p.big ? 9 : 6)}" text-anchor="middle" font-size="${p.big ? 24 : 16}" font-family="Cinzel,serif" font-weight="900" fill="#fff" pointer-events="none">${p.big ? '王' : '兵'}</text></g>`;
     });
     svg += '</svg>';

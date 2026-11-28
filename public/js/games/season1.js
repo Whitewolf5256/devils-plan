@@ -102,7 +102,7 @@ GameUI['hexagon'] = {
     let svg = `<svg class="board" viewBox="${-W / 2} ${-H / 2} ${W} ${H}" width="${W}">`;
     pos.forEach(([x, y], i) => {
       const sel = picks.includes(i);
-      svg += `<g class="hexcell ${c.myFloor ? 'hl' : ''}" data-pick="${i}"><polygon points="${hex(x, y, R - 3)}" fill="${sel ? '#5e0a14' : '#15151c'}" stroke="${sel ? '#c9a45c' : '#c8102e'}" stroke-width="${sel ? 3 : 1.5}"/>`;
+      svg += `<g class="hexcell ${c.myFloor ? 'hl' : ''}" data-pick="${i}"><polygon points="${hex(x, y, R - 3)}" fill="${sel ? '#3d2f08' : '#15151c'}" stroke="${sel ? '#c9a45c' : '#d4af37'}" stroke-width="${sel ? 3 : 1.5}"/>`;
       if (b.nums) {
         svg += `<text x="${x}" y="${y + 9}" text-anchor="middle" font-size="26" fill="#fff">${b.nums[i]}</text>`;
         if (v.phase !== 'memo') svg += `<text x="${x}" y="${y - 18}" text-anchor="middle" font-size="11" fill="#8f8b96">${b.letters[i]}</text>`;
