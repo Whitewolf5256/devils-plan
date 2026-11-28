@@ -113,6 +113,7 @@
   }
   function renderConn() { const c = $('#conn'); if (c) { c.className = 'conn ' + (connected ? 'on' : 'off'); c.title = connected ? 'Connected' : 'Reconnecting…'; } }
   function render() {
+    const cur = $('#curtain'); if (cur && route.page !== 'room') cur.remove();
     if (route.page === 'room') {
       if (!room) { app.innerHTML = header() + `<div class="roomwrap"><div class="center" style="padding:120px 20px"><h1 style="font-size:48px">Entering room ${esc(route.code)}…</h1></div></div>`; bindHeader(); return; }
       app.innerHTML = header() + `<div class="roomwrap"><div class="room" id="room"></div></div>`;
@@ -198,7 +199,12 @@
       <div class="body">
         <div class="metarow"><span class="match">Season ${g.season}</span><span>${esc(metaLine(g))}</span><span class="tag">${esc(R.players || `${g.min}–${g.max} players`)}</span>${R.adapted ? '<span class="tag violet">Adapted</span>' : ''}</div>
         <p style="font-size:16px;margin:0 0 16px">${esc(R.blurb || '')}</p>
-        ${rulesOnly ? '' : `<div class="row"><button class="btn white lg" id="m-online">▶ Play online</button><button class="btn lg" id="m-local">Play on this device</button></div>
+        ${rulesOnly ? '' : `<div class="row"><button class="btn white lg" id="m-online">▶ Play online</button><button class="btn lg" id="m-local">Play on this device</button><button class="btn lg gold" id="m-bots">🤖 Play vs bots</button></div>
+        <div class="localbox" id="m-botbox" hidden>
+          <div class="row"><b>Opponents</b><span style="flex:1"></span><button class="btn sm" id="mb-minus">−</button><span id="mb-n" class="roomcode"></span><button class="btn sm" id="mb-plus">+</button></div>
+          <div class="row" style="margin-top:10px"><b>Difficulty</b>${[[1, 'Easy'], [2, 'Medium'], [3, 'Hard']].map(([l, t]) => `<button class="btn sm ${l === 2 ? 'on' : ''}" data-lvl="${l}">${t}</button>`).join('')}<button class="btn sm" data-lvl="0">Mixed</button></div>
+          <div class="row" style="margin-top:10px"><button class="btn gold" id="mb-go">Start vs bots</button><span class="muted small">Easy bots make mistakes; Hard bots look ahead and remember everything.</span></div>
+        </div>
         <div class="localbox" id="m-localbox" hidden>
           <div class="row" style="margin-bottom:8px"><b>Players at this table</b><span class="muted small">${g.min}–${g.max}</span><span style="flex:1"></span>
             <button class="btn sm" id="m-minus">−</button><span id="m-n" class="roomcode">${defaultN}</span><button class="btn sm" id="m-plus">+</button></div>
@@ -222,7 +228,19 @@
       on(bg, '[data-ln]', 'input', inp => { names[Number(inp.dataset.ln)] = inp.value; });
     };
     $('#m-online', bg).addEventListener('click', () => { close(); socket.emit('create', { gameId: id }); });
-    $('#m-local', bg).addEventListener('click', () => { $('#m-localbox', bg).hidden = false; drawNames(); });
+    let nb = Math.max(g.min - 1, Math.min(g.max - 1, 3)), lvl = 2;
+    const drawBots = () => { $('#mb-n', bg).textContent = nb; };
+    $('#m-bots', bg).addEventListener('click', () => { $('#m-botbox', bg).hidden = false; $('#m-localbox', bg).hidden = true; drawBots(); });
+    $('#mb-minus', bg).addEventListener('click', () => { nb = Math.max(Math.max(0, g.min - 1), nb - 1); drawBots(); });
+    $('#mb-plus', bg).addEventListener('click', () => { nb = Math.min(g.max - 1, nb + 1); drawBots(); });
+    $$('[data-lvl]', bg).forEach(b => b.addEventListener('click', () => { lvl = Number(b.dataset.lvl); $$('[data-lvl]', bg).forEach(x => x.classList.toggle('on', x === b)); }));
+    $('#mb-go', bg).addEventListener('click', () => {
+      close();
+      socket.emit('createLocal', { gameId: id, names: [myName] });
+      for (let i = 0; i < nb; i++) socket.emit('addBot', lvl || 1 + (i % 3));
+      socket.emit('start');
+    });
+    $('#m-local', bg).addEventListener('click', () => { $('#m-localbox', bg).hidden = false; $('#m-botbox', bg).hidden = true; drawNames(); });
     $('#m-minus', bg).addEventListener('click', () => { n = Math.max(g.min, n - 1); drawNames(); });
     $('#m-plus', bg).addEventListener('click', () => { n = Math.min(g.max, n + 1); drawNames(); });
     $('#m-localgo', bg).addEventListener('click', () => {
@@ -292,7 +310,8 @@
         <span class="nm">${esc(p.name)}${p.you ? ' <span class="muted small">(you)</span>' : ''}</span>
         ${act.has(i) && room.phase === 'playing' ? '<span class="tag gold">to act</span>' : ''}
         ${p.host && !room.local ? '<span class="tag gold">host</span>' : ''}${p.connected ? '' : '<span class="tag">away</span>'}
-        ${room.isHost && room.phase === 'lobby' && !p.you && !room.local ? `<button class="btn sm ghost" data-kick="${i}" title="Move to spectators">✕</button>` : ''}
+        ${p.bot ? `<span class="tag violet">bot</span>` : ''}
+        ${room.isHost && room.phase === 'lobby' && !p.you && (!room.local || p.bot) ? `<button class="btn sm ghost" data-kick="${i}" title="${p.bot ? 'Remove bot' : 'Move to spectators'}">✕</button>` : ''}
       </div>`).join('')}</div>
       ${room.spectators.length ? `<div class="muted small" style="margin-top:10px">Watching: ${room.spectators.map(esc).join(', ')}</div>` : ''}`;
     on(el, '[data-kick]', 'click', b => socket.emit('kick', Number(b.dataset.kick)));
@@ -320,7 +339,7 @@
     }
     if (room.local) {
       const act = new Set(room.active || []);
-      top += `<div class="seatbar"><span class="lbl">PLAYING AS</span>${room.players.map((p, i) => `<button class="btn ${i === local.seat && !local.curtain ? 'on' : 'ghost'}" data-seat="${i}"><span style="width:9px;height:9px;border-radius:50%;background:${seatColor(i)}"></span>${esc(p.name)}${act.has(i) ? '<span class="pulse"></span>' : ''}</button>`).join('')}
+      top += `<div class="seatbar"><span class="lbl">PLAYING AS</span>${room.players.map((p, i) => p.bot ? `<span class="tag violet">🤖 ${esc(p.name)}</span>` : `<button class="btn ${i === local.seat && !local.curtain ? 'on' : 'ghost'}" data-seat="${i}"><span style="width:9px;height:9px;border-radius:50%;background:${seatColor(i)}"></span>${esc(p.name)}${act.has(i) ? '<span class="pulse"></span>' : ''}</button>`).join('')}
         <span class="muted small" style="margin-left:auto">${room.secret ? 'Hidden info: the screen hides between players.' : 'Switches automatically to whoever must act.'}</span></div>`;
     } else if (ctx.spectator) top += `<div class="status idle"><span class="msg">You are watching this game.</span></div>`;
     const act = document.activeElement;
@@ -359,11 +378,12 @@
     const opts = (g.options || []).map(o => `<label>${esc(o.label)}
       <select class="input" data-opt="${o.key}" ${room.isHost ? '' : 'disabled'}>${o.choices.map(c => `<option value="${esc(c.value)}" ${String(room.options[o.key]) === String(c.value) ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>`).join('');
     const canStart = n >= g.min && n <= g.max;
-    const localEditor = room.local ? `<div class="box"><h4>Players at this table (${n})</h4><div class="localnames">${room.players.map((p, i) => `<div class="row"><span class="dot" style="width:10px;height:10px;border-radius:50%;background:${seatColor(i)}"></span><input class="input" id="lp${i}" data-lp="${i}" maxlength="18" value="${esc(p.name)}">${n > g.min ? `<button class="btn sm ghost" data-lprm="${i}">✕</button>` : ''}</div>`).join('')}</div>
+    const localEditor = room.local ? `<div class="box"><h4>Players at this table (${n})</h4><div class="localnames">${room.players.map((p, i) => p.bot ? `<div class="row"><span class="dot" style="width:10px;height:10px;border-radius:50%;background:${seatColor(i)}"></span><span style="flex:1">🤖 ${esc(p.name)}</span><button class="btn sm ghost" data-kick="${i}">✕</button></div>` : `<div class="row"><span class="dot" style="width:10px;height:10px;border-radius:50%;background:${seatColor(i)}"></span><input class="input" id="lp${i}" data-lp="${i}" maxlength="18" value="${esc(p.name)}">${room.players.filter(x => !x.bot).length > 1 ? `<button class="btn sm ghost" data-lprm="${i}">✕</button>` : ''}</div>`).join('')}</div>
       ${n < g.max ? '<button class="btn sm" id="lpadd" style="margin-top:8px">+ Add player</button>' : ''}</div>` : '';
     el.innerHTML = `
       <div class="status idle"><span class="msg">${room.local ? 'Local table — one device, passed around.' : 'Waiting for players'} · ${n}/${g.max} seated · needs ${g.min === g.max ? g.min : g.min + '–' + g.max}</span></div>
       ${room.local ? localEditor : `<div class="invite"><span class="muted small">INVITE</span><code>${esc(link)}</code><span class="muted small">or code</span><span class="roomcode">${esc(room.code)}</span></div>`}
+      ${room.isHost && n < g.max ? `<div class="row" style="margin-top:12px"><span class="muted small">Fill seats with computer players:</span>${[[1, 'Easy'], [2, 'Medium'], [3, 'Hard']].map(([l, t]) => `<button class="btn sm" data-addbot="${l}">+ ${t} bot</button>`).join('')}</div>` : ''}
       <div class="hr"></div>
       ${opts ? `<div class="lobby-opts">${opts}</div><div class="hr"></div>` : ''}
       <div class="row">
@@ -375,9 +395,11 @@
       <div class="hr"></div>
       <div class="rules">${R.html || ''}${R.adapted ? `<div class="note">${esc(typeof R.adapted === 'string' ? R.adapted : 'Adapted from what aired.')}</div>` : ''}</div>`;
     on(el, '[data-opt]', 'change', () => { const o = {}; $$('[data-opt]', el).forEach(s => o[s.dataset.opt] = s.value); socket.emit('options', o); });
-    const names = () => room.players.map((p, i) => { const inp = $('#lp' + i); return inp ? inp.value : p.name; });
+    on(el, '[data-addbot]', 'click', b => socket.emit('addBot', Number(b.dataset.addbot)));
+    const names = () => room.players.map((p, i) => p.bot ? null : ($('#lp' + i) ? $('#lp' + i).value : p.name)).filter(x => x !== null);
     on(el, '[data-lp]', 'change', () => socket.emit('localPlayers', names()));
-    on(el, '[data-lprm]', 'click', b => { const l = names(); l.splice(Number(b.dataset.lprm), 1); socket.emit('localPlayers', l); });
+    on(el, '[data-lprm]', 'click', b => { const i = Number(b.dataset.lprm); const l = room.players.map((p, k) => p.bot || k === i ? null : ($('#lp' + k) ? $('#lp' + k).value : p.name)).filter(x => x !== null); socket.emit('localPlayers', l); });
+    on(el, '[data-kick]', 'click', b => socket.emit('kick', Number(b.dataset.kick)));
     const b = id => $('#' + id);
     if (b('lpadd')) b('lpadd').addEventListener('click', () => socket.emit('localPlayers', [...names(), 'Player ' + (n + 1)]));
     if (b('startbtn')) b('startbtn').addEventListener('click', () => { if (room.local) socket.emit('localPlayers', names()); socket.emit('start'); });

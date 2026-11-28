@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Server } = require('socket.io');
 const GAMES = require('./server/games');
+const BOTS = require('./server/bots');
 
 const PORT = process.env.PORT || 3000;
 const app = express();
@@ -81,7 +82,7 @@ class Room {
       try {
         if (owner) views = this.players.map((_, i) => this.game.view(this.state, i, now));
         view = owner ? views[0] : this.game.view(this.state, seat, now);
-        if (this.game.active && !this.state.over) active = this.game.active(this.state, now);
+        if (this.game.active && !this.state.over) active = this.game.active(this.state, now).filter(i => !(this.players[i] && this.players[i].bot));
       } catch (e) { console.error('view error', this.gameId, e); }
     }
     return {
@@ -91,7 +92,7 @@ class Room {
       isHost: this.hostPid === pid,
       hostPid: this.hostPid,
       phase: this.phase,
-      players: this.players.map(p => ({ name: p.name, connected: p.connected, you: p.pid === pid, host: p.pid === this.hostPid })),
+      players: this.players.map(p => ({ name: p.name, connected: p.connected, you: p.pid === pid, host: p.pid === this.hostPid, bot: !!p.bot, level: p.level || 0 })),
       spectators: [...this.spectators.values()],
       seat,
       options: this.options,
@@ -110,7 +111,7 @@ class Room {
 }
 
 function publicRoomList() {
-  return [...rooms.values()].filter(r => !r.isPrivate && r.players.some(p => p.connected)).map(r => ({
+  return [...rooms.values()].filter(r => !r.isPrivate && r.players.some(p => p.connected && !p.bot)).map(r => ({
     code: r.code, gameId: r.gameId, name: r.game.name, phase: r.phase,
     players: r.players.length, max: r.game.max, host: (r.players.find(p => p.pid === r.hostPid) || {}).name || '',
   }));
@@ -140,7 +141,7 @@ function leaveCurrent(socket) {
     }
     room.spectators.delete(pid);
     if (room.hostPid === pid && !room.local) {
-      const next = room.players.find(p => p.connected);
+      const next = room.players.find(p => p.connected && !p.bot);
       if (next) { room.hostPid = next.pid; room.addChat('', `${next.name} is now the host.`, true); }
     }
   }
@@ -172,7 +173,7 @@ function joinRoom(socket, room) {
     room.spectators.set(pid, socket.data.name);
   }
   if (!room.players.some(p => p.pid === room.hostPid && p.connected)) {
-    const next = room.players.find(p => p.connected);
+    const next = room.players.find(p => p.connected && !p.bot);
     if (next) room.hostPid = next.pid;
   }
   room.broadcast();
@@ -181,9 +182,22 @@ function joinRoom(socket, room) {
 
 function setLocalPlayers(room, names) {
   const g = room.game;
-  let list = (Array.isArray(names) ? names : []).map(cleanName).slice(0, g.max);
-  if (!list.length) list = Array.from({ length: Math.max(g.min, Math.min(2, g.max)) }, (_, i) => `Player ${i + 1}`);
-  room.players = list.map((name, i) => ({ pid: `${room.hostPid}#${i}`, name, connected: true }));
+  const bots = room.players.filter(p => p.bot);
+  let list = (Array.isArray(names) ? names : []).map(cleanName).slice(0, Math.max(0, g.max - bots.length));
+  if (!list.length) list = ['Player 1'];
+  room.players = [...list.map((name, i) => ({ pid: `${room.hostPid}#${i}`, name, connected: true })), ...bots];
+}
+
+const BOT_NAMES = ['Mephisto', 'Lilith', 'Asmodeus', 'Belial', 'Mammon', 'Azazel', 'Baal', 'Moloch', 'Samael', 'Abaddon', 'Astaroth', 'Leviathan', 'Beelzebub', 'Dagon', 'Lucifer', 'Paimon'];
+const LEVEL_NAMES = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
+function addBot(room, level) {
+  const g = room.game;
+  if (room.phase !== 'lobby') throw new Error('Add bots in the lobby');
+  if (room.players.length >= g.max) throw new Error('The table is full');
+  const lvl = [1, 2, 3].includes(Number(level)) ? Number(level) : 2;
+  const used = new Set(room.players.map(p => p.name.split(' ')[0]));
+  const nm = BOT_NAMES.find(n => !used.has(n)) || 'Bot';
+  room.players.push({ pid: 'bot:' + crypto.randomUUID(), name: `${nm} (${LEVEL_NAMES[lvl]})`, connected: true, bot: true, level: lvl });
 }
 
 function startGame(room) {
@@ -191,7 +205,9 @@ function startGame(room) {
   const n = room.players.length;
   if (n < g.min) throw new Error(`${g.name} needs at least ${g.min} player${g.min > 1 ? 's' : ''}.`);
   if (n > g.max) throw new Error(`${g.name} allows at most ${g.max} players.`);
-  room.state = g.setup({ n, names: room.players.map(p => p.name), options: room.options, now: Date.now() });
+  const bots = {}; room.players.forEach((p, i) => { if (p.bot) bots[i] = p.level; });
+  room.state = g.setup({ n, names: room.players.map(p => p.name), options: room.options, now: Date.now(), bots });
+  room.state.__bots = bots; room.botNext = {};
   room.phase = 'playing';
   room.matches++;
   room.addChat('', `The game has begun: ${g.name}.`, true);
@@ -246,6 +262,12 @@ io.on('connection', socket => {
     rooms.set(room.code, room);
     setLocalPlayers(room, names);
     joinRoom(socket, room);
+  }));
+
+  socket.on('addBot', guard(level => {
+    const room = myRoom(); hostOnly(room);
+    addBot(room, level);
+    room.broadcast(); pushRoomList();
   }));
 
   socket.on('localPlayers', guard(names => {
@@ -309,8 +331,9 @@ io.on('connection', socket => {
     if (room.phase !== 'lobby') throw new Error('Can only remove players in the lobby');
     const p = room.players[idx];
     if (!p || p.pid === socket.data.pid) return;
+    if (room.local && !p.bot) throw new Error('Edit the names instead');
     room.players.splice(idx, 1);
-    room.spectators.set(p.pid, p.name);
+    if (!p.bot) room.spectators.set(p.pid, p.name);
     room.addChat('', `${p.name} was moved to spectators.`, true);
     room.broadcast(); pushRoomList();
   }));
@@ -336,7 +359,7 @@ io.on('connection', socket => {
     const room = myRoom(); hostOnly(room);
     room.phase = 'lobby';
     room.state = null;
-    room.players = room.players.filter(p => p.connected);
+    room.players = room.players.filter(p => p.connected || p.bot);
     room.addChat('', 'Back to the lobby.', true);
     room.broadcast(); pushRoomList();
   }));
@@ -371,9 +394,11 @@ io.on('connection', socket => {
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
-    if (room.phase === 'playing' && room.state && !room.state.over && room.game.tick) {
+    if (room.phase === 'playing' && room.state && !room.state.over && (room.game.tick || room.players.some(p => p.bot))) {
       try {
-        if (room.game.tick(room.state, now)) room.broadcast();
+        let ch = room.game.tick ? room.game.tick(room.state, now) : false;
+        if (!room.state.over && BOTS.run(room, now)) ch = true;
+        if (ch) room.broadcast();
       } catch (e) { console.error('tick error', room.gameId, e); }
     }
   }

@@ -126,6 +126,7 @@ const scaleGame = {
       P_.wrong++; P_.history.push({ seat: P_.seat + 1, wrong: true }); return;
     }
     if (a.type === 'giveup') { P_.done = true; return scCheck(s); }
+    if (a.type === 'botsolve' && s.__bots && s.__bots[seat]) { P_.cubes = Number(a.cubes) || 20; P_.wrong = Number(a.wrong) || 0; P_.solved = true; P_.done = true; log(s, `${s.names[seat]} names all five weights! Score ${P_.cubes + 3 * P_.wrong}.`); return scCheck(s); }
     throw new Error('Unknown action');
   },
   tick(s, now) { if (s.over || now < s.deadline) return false; s.p.forEach(x => x.done = true); scCheck(s); return true; },
@@ -224,7 +225,7 @@ function cpSeat(s, now) { const t = now - s.start; const seat = Math.floor(t / 6
 function cpNext(s, now) {
   if (s.k >= s.total) { s.over = true; s.phase = 'over'; s.result = `All ${s.total} puzzles solved! ${(s.timeLeft / 1000).toFixed(1)}s left on the clock.`; log(s, s.result); return; }
   s.k++; let pz;
-  for (let t = 0; t < 50 && !pz; t++) { const shape = P.growShape(rint(14, 22), 7, 7); const parts = P.partition(shape, 3, 5); if (parts) pz = { outline: shape, pieces: parts.map(p => P.randomOrient(P.normalize(p), true)) }; }
+  for (let t = 0; t < 50 && !pz; t++) { const shape = P.growShape(rint(14, 22), 7, 7); const parts = P.partition(shape, 3, 5); if (parts) pz = { outline: shape, pieces: parts.map(p => P.randomOrient(P.normalize(p), true)), solution: parts }; }
   s.pz = pz; s.placed = {}; s.start = now; s.phase = 'play'; s.deadline = now + 180000; s.lastSeat = -1;
   log(s, `Puzzle ${s.k}: the table starts at seat 1.`);
 }

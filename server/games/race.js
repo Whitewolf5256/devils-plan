@@ -81,7 +81,29 @@ function makeRace(cfg) {
       }
     },
     tick(s, now) {
-      if (s.over || !s.deadline || now < s.deadline) return false;
+      if (s.over) return false;
+      let botCh = false;
+      const bots = s.__bots || {};
+      for (const k of Object.keys(bots)) {
+        const i = Number(k), lvl = bots[k];
+        if (s.phase === 'memo' && !s.ready[i]) { s.ready[i] = true; if (s.ready.every(Boolean)) { s.phase = 'play'; s.start = now; s.deadline = now + s.limitMs; } botCh = true; }
+        if (s.phase !== 'play' || s.solved[i] !== null || s.gaveUp[i]) continue;
+        s.botPlan = s.botPlan || {};
+        const key = s.round + ':' + i;
+        if (!s.botPlan[key]) {
+          const base = (cfg.botTime || 60) * 1000, f = { 1: 2.2, 2: 1.4, 3: 0.8 }[lvl] || 1.4;
+          const ok = Math.random() < ({ 1: 0.55, 2: 0.8, 3: 0.97 }[lvl] || .8);
+          s.botPlan[key] = { at: now + base * f * (0.7 + Math.random() * 0.6), ok, pen: lvl === 3 ? 0 : Math.random() < .5 ? penaltyMs : 0 };
+        }
+        const pl = s.botPlan[key];
+        if (now >= pl.at) {
+          if (pl.ok) { s.solved[i] = now - s.start + pl.pen; log(s, `${s.names[i]} solved it in ${(s.solved[i] / 1000).toFixed(1)}s.`); }
+          else s.gaveUp[i] = true;
+          botCh = true;
+          if (range(s.n).every(j => s.solved[j] !== null || s.gaveUp[j])) { endRound(s, now); return true; }
+        }
+      }
+      if (!s.deadline || now < s.deadline) return botCh;
       if (s.phase === 'memo') { s.phase = 'play'; s.start = now; s.deadline = now + s.limitMs; return true; }
       if (s.phase === 'play') { endRound(s, now); return true; }
       if (s.phase === 'reveal') { if (s.round >= s.rounds) finish(s); else startRound(s, now); return true; }

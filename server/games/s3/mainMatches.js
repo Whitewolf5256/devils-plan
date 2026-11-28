@@ -298,7 +298,7 @@ const piggyBank = {
       assert(s.hold[seat].includes(jar), 'Choose one of your jars');
       const J = s.jars.find(j => j.id === jar); J.b += b; J.w += w;
       s.hold[seat] = s.hold[seat].filter(x => x !== jar); s.hold[to].push(jar);
-      s.jarInPlay = jar; s.recv = to; s.lastDrop = { by: seat, b, w, jar, to };
+      s.jarInPlay = jar; s.recv = to; s.lastDrop = { by: seat, b, w, jar, to }; s.drops = (s.drops || 0) + 1;
       s.history.push(`${s.names[seat]} drops ${b}● ${w}○ into jar #${jar} and passes it to ${s.names[to]}`);
       log(s, s.history[s.history.length - 1] + '.');
       s.phase = 'answer'; s.deadline = now + 30000; return;
@@ -351,7 +351,7 @@ function pbNew(s) { const j = { id: s.nextId++, b: 1, w: 1 }; s.jars.push(j); re
 function pbOpen(s, id) { const J = s.jars.find(j => j.id === id); (s.openings = s.openings || []).push(`Jar #${id}: ${J.b}● ${J.w}○`); s.jars = s.jars.filter(j => j.id !== id); s.hold = s.hold.map(h => h.filter(x => x !== id)); }
 function pbFlip(s) { s.color = s.color === 'black' ? 'white' : 'black'; }
 function pbResetNeed(s) { return Math.min(3, s.n - 1); }
-function pbDrop(s, now) { s.phase = 'drop'; s.claim = null; s.recv = null; s.deadline = now + 45000; }
+function pbDrop(s, now) { if ((s.drops || 0) >= 40 && pbCheckEnd(s)) return; s.phase = 'drop'; s.claim = null; s.recv = null; s.deadline = now + 45000; }
 function pbResetAll(s, now) {
   log(s, `RESET — every jar is opened: ${s.jars.map(j => `#${j.id} ${j.b}●${j.w}○`).join(', ')}.`);
   s.jars.slice().forEach(j => pbOpen(s, j.id));
@@ -361,10 +361,10 @@ function pbResetAll(s, now) {
   pbDrop(s, now);
 }
 function pbCheckEnd(s) {
-  if (Math.max(...s.pts) < 5) return false;
+  if (Math.max(...s.pts) < 5 && (s.drops || 0) < 40) return false;
   const best = Math.max(...s.pts); const top = range(s.n).filter(i => s.pts[i] === best);
   s.over = true; s.phase = 'over'; s.deadline = null;
-  s.result = `${top.map(i => s.names[i]).join(' & ')} reach${top.length > 1 ? '' : 'es'} ${best} points and win${top.length > 1 ? '' : 's'}!`;
+  s.result = `${top.map(i => s.names[i]).join(' & ')} win${top.length > 1 ? '' : 's'} with ${best} point${best === 1 ? '' : 's'}!`;
   log(s, s.result); return true;
 }
 

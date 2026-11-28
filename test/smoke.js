@@ -46,6 +46,7 @@ gen['wall-go-2'] = gen['wall-go'];
 
 let failures = 0;
 for (const g of Object.values(GAMES)) {
+  if (!gen[g.id]) continue; // newer games are covered by test/fuzz-new.js
   const counts = [...new Set([g.min, Math.min(g.max, Math.max(g.min, 2)), Math.min(g.max, 3), g.max])];
   for (const n of counts) {
     for (let trial = 0; trial < 6; trial++) {

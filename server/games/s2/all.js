@@ -6,7 +6,7 @@ const timerOpt = (def = 60) => ({ key: 'timer', label: 'Decision timer', default
 
 /* =============== Time Auction (S2 prison) =============== */
 const timeAuction = {
-  id: 'time-auction', name: 'Time Auction', ...S2('Prison match', 2), min: 2, max: 8, secret: true,
+  id: 'time-auction', name: 'Time Auction', ...S2('Prison match', 2), min: 2, max: 8, secret: false,
   options: [
     { key: 'bank', label: 'Time bank', default: 300, choices: [{ value: 120, label: '2 minutes' }, { value: 300, label: '5 minutes' }, { value: 600, label: '10 minutes (show)' }] },
     { key: 'auctions', label: 'Auctions', default: 10, choices: [5, 10, 19].map(v => ({ value: v, label: String(v) })) },

@@ -317,3 +317,4 @@ function lgEnd(s) {
 }
 
 module.exports = [hiddenWord, stockMarket, eitherOr, layTheGrass];
+module.exports._WORDS = WORDS;
