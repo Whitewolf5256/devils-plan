@@ -1,0 +1,352 @@
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const crypto = require('crypto');
+const { Server } = require('socket.io');
+const GAMES = require('./server/games');
+
+const PORT = process.env.PORT || 3000;
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: '*' }, pingInterval: 20000, pingTimeout: 25000 });
+
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+app.get('/health', (req, res) => res.send('ok'));
+app.get('/api/games', (req, res) => res.json(gameCatalog()));
+
+function gameCatalog() {
+  return Object.values(GAMES).map(g => ({
+    id: g.id, name: g.name, season: g.season, min: g.min, max: g.max, options: g.options || [],
+  }));
+}
+
+/* ---------------- Rooms ---------------- */
+const rooms = new Map();
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newCode() {
+  let c;
+  do { c = Array.from({ length: 4 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join(''); } while (rooms.has(c));
+  return c;
+}
+function cleanName(n) {
+  n = String(n || '').replace(/[<>]/g, '').trim().slice(0, 18);
+  return n || 'Player';
+}
+function defaultOptions(game) {
+  const o = {};
+  (game.options || []).forEach(opt => { o[opt.key] = opt.default; });
+  return o;
+}
+function sanitizeOptions(game, raw) {
+  const o = defaultOptions(game);
+  (game.options || []).forEach(opt => {
+    if (!raw || raw[opt.key] === undefined) return;
+    const v = raw[opt.key];
+    if (opt.choices) {
+      const found = opt.choices.find(ch => String(ch.value) === String(v));
+      if (found) o[opt.key] = found.value;
+    }
+  });
+  return o;
+}
+
+class Room {
+  constructor(gameId, hostPid, isPrivate) {
+    this.code = newCode();
+    this.gameId = gameId;
+    this.game = GAMES[gameId];
+    this.hostPid = hostPid;
+    this.players = []; // {pid, name, connected}
+    this.spectators = new Map(); // pid -> name
+    this.sockets = new Set();
+    this.phase = 'lobby';
+    this.state = null;
+    this.options = defaultOptions(this.game);
+    this.chat = [];
+    this.isPrivate = !!isPrivate;
+    this.lastActive = Date.now();
+    this.matches = 0;
+  }
+  seatOf(pid) { return this.players.findIndex(p => p.pid === pid); }
+  addChat(name, text, system) {
+    this.chat.push({ name, text: String(text).slice(0, 300), system: !!system, t: Date.now() });
+    if (this.chat.length > 80) this.chat.shift();
+  }
+  payloadFor(pid) {
+    const seat = this.seatOf(pid);
+    let view = null;
+    if (this.state) {
+      try { view = this.game.view(this.state, seat, Date.now()); }
+      catch (e) { console.error('view error', this.gameId, e); }
+    }
+    return {
+      code: this.code,
+      gameId: this.gameId,
+      isHost: this.hostPid === pid,
+      hostPid: this.hostPid,
+      phase: this.phase,
+      players: this.players.map(p => ({ name: p.name, connected: p.connected, you: p.pid === pid, host: p.pid === this.hostPid })),
+      spectators: [...this.spectators.values()],
+      seat,
+      options: this.options,
+      view,
+      chat: this.chat.slice(-60),
+      now: Date.now(),
+      matches: this.matches,
+    };
+  }
+  broadcast() {
+    this.lastActive = Date.now();
+    for (const sock of this.sockets) {
+      sock.emit('room', this.payloadFor(sock.data.pid));
+    }
+  }
+}
+
+function publicRoomList() {
+  return [...rooms.values()].filter(r => !r.isPrivate && r.players.some(p => p.connected)).map(r => ({
+    code: r.code, gameId: r.gameId, name: r.game.name, phase: r.phase,
+    players: r.players.length, max: r.game.max, host: (r.players.find(p => p.pid === r.hostPid) || {}).name || '',
+  }));
+}
+function pushRoomList() { io.to('lobby').emit('roomList', publicRoomList()); }
+
+function leaveCurrent(socket) {
+  const code = socket.data.room;
+  if (!code) return;
+  const room = rooms.get(code);
+  socket.leave(code);
+  socket.data.room = null;
+  if (!room) return;
+  room.sockets.delete(socket);
+  const pid = socket.data.pid;
+  const stillHere = [...room.sockets].some(s => s.data.pid === pid);
+  if (!stillHere) {
+    const seat = room.seatOf(pid);
+    if (seat >= 0) {
+      if (room.phase === 'lobby') {
+        room.players.splice(seat, 1);
+        room.addChat('', `${socket.data.name} left.`, true);
+      } else {
+        room.players[seat].connected = false;
+        room.addChat('', `${socket.data.name} disconnected.`, true);
+      }
+    }
+    room.spectators.delete(pid);
+    if (room.hostPid === pid) {
+      const next = room.players.find(p => p.connected);
+      if (next) { room.hostPid = next.pid; room.addChat('', `${next.name} is now the host.`, true); }
+    }
+  }
+  room.broadcast();
+  pushRoomList();
+}
+
+function joinRoom(socket, room) {
+  if (socket.data.room && socket.data.room !== room.code) leaveCurrent(socket);
+  const pid = socket.data.pid;
+  socket.join(room.code);
+  socket.data.room = room.code;
+  room.sockets.add(socket);
+  const seat = room.seatOf(pid);
+  if (seat >= 0) {
+    if (!room.players[seat].connected) room.addChat('', `${socket.data.name} reconnected.`, true);
+    room.players[seat].connected = true;
+    room.players[seat].name = socket.data.name;
+  } else if (room.phase === 'lobby' && room.players.length < room.game.max) {
+    room.players.push({ pid, name: socket.data.name, connected: true });
+    room.spectators.delete(pid);
+    room.addChat('', `${socket.data.name} joined.`, true);
+  } else {
+    room.spectators.set(pid, socket.data.name);
+  }
+  if (!room.players.some(p => p.pid === room.hostPid && p.connected)) {
+    const next = room.players.find(p => p.connected);
+    if (next) room.hostPid = next.pid;
+  }
+  room.broadcast();
+  pushRoomList();
+}
+
+function startGame(room) {
+  const g = room.game;
+  const n = room.players.length;
+  if (n < g.min) throw new Error(`${g.name} needs at least ${g.min} player${g.min > 1 ? 's' : ''}.`);
+  if (n > g.max) throw new Error(`${g.name} allows at most ${g.max} players.`);
+  room.state = g.setup({ n, names: room.players.map(p => p.name), options: room.options, now: Date.now() });
+  room.phase = 'playing';
+  room.matches++;
+  room.addChat('', `The game has begun: ${g.name}.`, true);
+}
+
+io.on('connection', socket => {
+  socket.data.pid = null;
+  socket.data.name = 'Player';
+  const fail = msg => socket.emit('toast', { type: 'error', text: msg });
+  const guard = fn => (...args) => {
+    try { fn(...args); }
+    catch (e) {
+      if (!(e instanceof Error) || /TypeError|ReferenceError/.test(e.name)) console.error(e);
+      fail(e.message || 'Something went wrong');
+    }
+  };
+
+  socket.on('hello', guard(({ pid, name } = {}) => {
+    socket.data.pid = /^[a-zA-Z0-9_-]{8,40}$/.test(pid || '') ? pid : crypto.randomUUID();
+    socket.data.name = cleanName(name);
+    socket.emit('welcome', { pid: socket.data.pid, games: gameCatalog() });
+  }));
+
+  socket.on('setName', guard(name => {
+    socket.data.name = cleanName(name);
+    const room = rooms.get(socket.data.room);
+    if (room) {
+      const seat = room.seatOf(socket.data.pid);
+      if (seat >= 0 && room.phase === 'lobby') room.players[seat].name = socket.data.name;
+      if (room.spectators.has(socket.data.pid)) room.spectators.set(socket.data.pid, socket.data.name);
+      room.broadcast();
+    }
+  }));
+
+  socket.on('watchLobby', guard(() => { socket.join('lobby'); socket.emit('roomList', publicRoomList()); }));
+  socket.on('unwatchLobby', guard(() => socket.leave('lobby')));
+
+  socket.on('create', guard(({ gameId, isPrivate } = {}) => {
+    if (!socket.data.pid) throw new Error('Not connected yet');
+    if (!GAMES[gameId]) throw new Error('Unknown game');
+    const room = new Room(gameId, socket.data.pid, isPrivate);
+    rooms.set(room.code, room);
+    joinRoom(socket, room);
+  }));
+
+  socket.on('join', guard(({ code } = {}) => {
+    if (!socket.data.pid) throw new Error('Not connected yet');
+    const room = rooms.get(String(code || '').toUpperCase().trim());
+    if (!room) { socket.emit('noRoom'); throw new Error('Room not found. Check the code.'); }
+    joinRoom(socket, room);
+  }));
+
+  socket.on('leave', guard(() => leaveCurrent(socket)));
+
+  const myRoom = () => {
+    const room = rooms.get(socket.data.room);
+    if (!room) throw new Error('You are not in a room');
+    return room;
+  };
+  const hostOnly = room => { if (room.hostPid !== socket.data.pid) throw new Error('Only the host can do that'); };
+
+  socket.on('options', guard(opts => {
+    const room = myRoom(); hostOnly(room);
+    if (room.phase !== 'lobby') throw new Error('Game already running');
+    room.options = sanitizeOptions(room.game, opts);
+    room.broadcast(); pushRoomList();
+  }));
+
+  socket.on('privacy', guard(isPrivate => {
+    const room = myRoom(); hostOnly(room);
+    room.isPrivate = !!isPrivate; room.broadcast(); pushRoomList();
+  }));
+
+  socket.on('sit', guard(() => {
+    const room = myRoom();
+    if (room.phase !== 'lobby') throw new Error('Wait until the game ends to take a seat');
+    if (room.seatOf(socket.data.pid) >= 0) return;
+    if (room.players.length >= room.game.max) throw new Error('Table is full');
+    room.spectators.delete(socket.data.pid);
+    room.players.push({ pid: socket.data.pid, name: socket.data.name, connected: true });
+    room.broadcast(); pushRoomList();
+  }));
+
+  socket.on('stand', guard(() => {
+    const room = myRoom();
+    if (room.phase !== 'lobby') throw new Error('Cannot leave your seat mid-game');
+    const seat = room.seatOf(socket.data.pid);
+    if (seat < 0) return;
+    room.players.splice(seat, 1);
+    room.spectators.set(socket.data.pid, socket.data.name);
+    room.broadcast(); pushRoomList();
+  }));
+
+  socket.on('kick', guard(idx => {
+    const room = myRoom(); hostOnly(room);
+    if (room.phase !== 'lobby') throw new Error('Can only remove players in the lobby');
+    const p = room.players[idx];
+    if (!p || p.pid === socket.data.pid) return;
+    room.players.splice(idx, 1);
+    room.spectators.set(p.pid, p.name);
+    room.addChat('', `${p.name} was moved to spectators.`, true);
+    room.broadcast(); pushRoomList();
+  }));
+
+  socket.on('shuffleSeats', guard(() => {
+    const room = myRoom(); hostOnly(room);
+    if (room.phase !== 'lobby') return;
+    for (let i = room.players.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(i + 1);
+      [room.players[i], room.players[j]] = [room.players[j], room.players[i]];
+    }
+    room.broadcast();
+  }));
+
+  socket.on('start', guard(() => {
+    const room = myRoom(); hostOnly(room);
+    if (room.phase !== 'lobby') throw new Error('Game already running');
+    startGame(room);
+    room.broadcast(); pushRoomList();
+  }));
+
+  socket.on('toLobby', guard(() => {
+    const room = myRoom(); hostOnly(room);
+    room.phase = 'lobby';
+    room.state = null;
+    room.players = room.players.filter(p => p.connected);
+    room.addChat('', 'Back to the lobby.', true);
+    room.broadcast(); pushRoomList();
+  }));
+
+  socket.on('act', guard(action => {
+    const room = myRoom();
+    if (room.phase !== 'playing' || !room.state) throw new Error('No game in progress');
+    const seat = room.seatOf(socket.data.pid);
+    if (seat < 0) throw new Error('Spectators cannot play');
+    if (room.state.over) throw new Error('The game is over');
+    if (!action || typeof action !== 'object' || typeof action.type !== 'string') throw new Error('Bad action');
+    room.game.action(room.state, seat, action, Date.now());
+    room.broadcast();
+  }));
+
+  socket.on('chat', guard(text => {
+    const room = myRoom();
+    text = String(text || '').trim();
+    if (!text) return;
+    room.addChat(socket.data.name, text);
+    room.broadcast();
+  }));
+
+  socket.on('disconnect', () => leaveCurrent(socket));
+});
+
+/* Timers: games with a tick() function get called regularly */
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    if (room.phase === 'playing' && room.state && !room.state.over && room.game.tick) {
+      try {
+        if (room.game.tick(room.state, now)) room.broadcast();
+      } catch (e) { console.error('tick error', room.gameId, e); }
+    }
+  }
+}, 250);
+
+/* Clean up abandoned rooms */
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms) {
+    if (room.sockets.size === 0 && now - room.lastActive > 30 * 60 * 1000) rooms.delete(code);
+  }
+}, 60 * 1000);
+
+server.listen(PORT, () => {
+  console.log(`\n  THE DEVIL'S PLAN - Game Room`);
+  console.log(`  Listening on http://localhost:${PORT}\n`);
+});
