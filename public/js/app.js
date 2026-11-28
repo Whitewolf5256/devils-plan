@@ -239,6 +239,7 @@
       seat, spectator: seat < 0, players: room.players, local: room.local,
       name: i => (room.players[i] || {}).name || `Player ${i + 1}`,
       send: a => socket.emit('act', room.local ? Object.assign({}, a, { seat: local.seat }) : a),
+      sendAs: (seat, a) => socket.emit('act', Object.assign({}, a, { seat })),
       ui, now: serverNow, rerender: () => renderStage(),
     };
   }
