@@ -89,6 +89,7 @@
   const humans = () => room.players.filter(p => !p.bot).length;
   function syncLocalSeat() {
     if (room.phase !== 'playing' || !room.view || room.view.over) { local.curtain = null; return; }
+    if (humans() === 0) { local.seat = -1; local.shownFor = -1; local.curtain = null; return; }
     if (humans() === 1) { local.seat = room.players.findIndex(p => !p.bot); local.shownFor = local.seat; local.curtain = null; return; }
     const act = room.active || [];
     if (!act.length || act.includes(local.seat)) {
@@ -289,7 +290,7 @@
     bg.className = 'modal-bg';
     bg.innerHTML = `<div class="modal"><button class="x" aria-label="Close">✕</button>
       <div class="banner-art">${posterSVG(g.id, artKey(g), ART[g.id] || R.art, { big: true })}<div class="t"><h2>${esc(g.name)}</h2>
-        ${rulesOnly ? '' : `<div class="acts"><button class="btn white lg" id="m-bots">▶&nbsp; Play vs bots</button><button class="btn info lg" id="m-online">Play online</button><button class="btn info lg" id="m-local">On this device</button></div>`}</div></div>
+        ${rulesOnly ? '' : `<div class="acts"><button class="btn white lg" id="m-bots">▶&nbsp; Play vs bots</button><button class="btn info lg" id="m-online">Play online</button><button class="btn info lg" id="m-local">On this device</button><button class="btn info lg" id="m-demo" title="Watch computer players play a full game">◉&nbsp; Watch demo</button></div>`}</div></div>
       <div class="body">
         <div class="metarow"><span class="match">${matchPct(g.id)}% Match</span><span>${showOf(g) === 'genius' ? 'The Genius' : "The Devil's Plan"} · Season ${g.season}</span><span>${esc(metaLine(g))}</span><span class="box">${esc(R.players || `${g.min}–${g.max} players`)}</span>${R.adapted ? '<span class="tag violet">Adapted</span>' : ''}</div>
         <p style="font-size:16px;margin:0 0 16px">${esc(R.blurb || '')}</p>
@@ -322,6 +323,7 @@
       on(bg, '[data-ln]', 'input', inp => { names[Number(inp.dataset.ln)] = inp.value; });
     };
     $('#m-online', bg).addEventListener('click', () => { close(); socket.emit('create', { gameId: id }); });
+    $('#m-demo', bg).addEventListener('click', () => { close(); socket.emit('createDemo', { gameId: id }); });
     let nb = Math.max(g.min - 1, Math.min(g.max - 1, 3)), lvl = 2;
     const drawBots = () => { $('#mb-n', bg).textContent = nb; };
     $('#m-bots', bg).addEventListener('click', () => { $('#m-botbox', bg).hidden = false; $('#m-localbox', bg).hidden = true; drawBots(); });
@@ -365,7 +367,7 @@
         <div class="col" style="min-width:0">
           <div class="panel stage">
             <div class="panel-h"><h2>${esc(g.name)}</h2><span class="tag gold">Season ${g.season} · ${esc(metaLine(g))}</span><span style="flex:1"></span>
-              ${room.local ? '<span class="tag violet">Local table</span>' : `<span class="muted small">ROOM</span><span class="roomcode">${esc(room.code)}</span><button class="btn sm" id="copylink">Copy invite</button>`}
+              ${room.demo ? '<span class="tag violet">Demo</span>' : room.local ? '<span class="tag violet">Local table</span>' : `<span class="muted small">ROOM</span><span class="roomcode">${esc(room.code)}</span><button class="btn sm" id="copylink">Copy invite</button>`}
               <button class="btn sm ghost" id="confbtn" title="Ask for a second tap before submitting">${confirmOn() ? '✓ Confirm taps' : 'Confirm taps off'}</button><button class="btn sm ghost" id="rulesbtn">Rules</button><button class="btn sm ghost" id="leavebtn">Leave</button></div>
             <div class="stage-b" id="stage"></div>
           </div>
@@ -435,12 +437,17 @@
     const ctx = makeCtx();
     let top = '';
     if (v && v.over) {
-      top = `<div class="banner"><h2>${esc(v.result || 'Game over')}</h2>${room.isHost ? `<div class="row" style="justify-content:center"><button class="btn gold" id="rematch">Play again</button><button class="btn" id="tolobby">Back to lobby</button></div>` : '<div class="muted small">Waiting for the host to start another game.</div>'}</div>`;
+      top = `<div class="banner"><h2>${esc(v.result || 'Game over')}</h2>${room.isHost ? `<div class="row" style="justify-content:center"><button class="btn gold" id="rematch">${room.demo ? 'Watch again' : 'Play again'}</button>${room.demo ? '' : '<button class="btn" id="tolobby">Back to lobby</button>'}</div>` : '<div class="muted small">Waiting for the host to start another game.</div>'}</div>`;
     }
     if (room.local && humans() > 1) {
       const act = new Set(room.active || []);
       top += `<div class="seatbar"><span class="lbl">PLAYING AS</span>${room.players.map((p, i) => p.bot ? `<span class="tag violet">🤖 ${esc(p.name)}</span>` : `<button class="btn ${i === local.seat && !local.curtain ? 'on' : 'ghost'}" data-seat="${i}"><span style="width:9px;height:9px;border-radius:50%;background:${seatColor(i)}"></span>${esc(p.name)}${act.has(i) ? '<span class="pulse"></span>' : ''}</button>`).join('')}
         <span class="muted small" style="margin-left:auto">${room.secret ? 'Hidden info: the screen hides between players.' : 'Switches automatically to whoever must act.'}</span></div>`;
+    } else if (room.demo) {
+      const R = RULES[room.gameId] || {};
+      top += `<div class="demobar"><span class="live">● DEMO</span><span class="msg">Computer players are playing a full game so you can see how it works.</span><span style="flex:1"></span>
+        <button class="btn sm" id="demo-rules">${ui.demoRules ? 'Hide rules' : 'How to play'}</button><button class="btn sm white" id="demo-play">▶ Play it vs bots</button></div>
+        ${ui.demoRules ? `<div class="rules demorules">${R.html || ''}</div>` : ''}`;
     } else if (ctx.spectator) top += `<div class="status idle"><span class="msg">You are watching this game.</span></div>`;
     const act = document.activeElement;
     const focusId = act && act.id && el.contains(act) ? act.id : null;
@@ -463,6 +470,8 @@
     const rm = $('#rematch'); if (rm) rm.addEventListener('click', () => { socket.emit('toLobby'); socket.emit('start'); });
     const tl = $('#tolobby'); if (tl) tl.addEventListener('click', () => socket.emit('toLobby'));
     on(el, '[data-seat]', 'click', b => chooseSeat(Number(b.dataset.seat)));
+    const dr = $('#demo-rules'); if (dr) dr.addEventListener('click', () => { ui.demoRules = !ui.demoRules; renderStage(); });
+    const dp = $('#demo-play'); if (dp) dp.addEventListener('click', () => { const gid = room.gameId; go('#/'); setTimeout(() => quickBots(gid), 300); });
     renderCurtain();
   }
   function renderCurtain() {

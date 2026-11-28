@@ -74,7 +74,7 @@ class Room {
     if (this.chat.length > 80) this.chat.shift();
   }
   payloadFor(pid) {
-    const owner = this.local && pid === this.hostPid;
+    const owner = this.local && !this.demo && pid === this.hostPid;
     const seat = owner ? 0 : this.seatOf(pid);
     let view = null, views = null, active = null;
     if (this.state) {
@@ -86,7 +86,7 @@ class Room {
       } catch (e) { console.error('view error', this.gameId, e); }
     }
     return {
-      local: !!this.local, views, active, secret: !!this.game.secret,
+      local: !!this.local, demo: !!this.demo, views, active, secret: !!this.game.secret,
       code: this.code,
       gameId: this.gameId,
       isHost: this.hostPid === pid,
@@ -155,6 +155,7 @@ function leaveCurrent(socket, explicit = true) {
       if (next) { room.hostPid = next.pid; room.addChat('', `${next.name} is now the host.`, true); }
     }
   }
+  if (room.demo && room.sockets.size === 0) { rooms.delete(room.code); return; }
   room.broadcast();
   pushRoomList();
 }
@@ -274,6 +275,21 @@ io.on('connection', socket => {
     joinRoom(socket, room);
   }));
 
+  // Demo: computer players only, you watch (the "explanation video")
+  socket.on('createDemo', guard(({ gameId } = {}) => {
+    if (!socket.data.pid) throw new Error('Not connected yet');
+    const g = GAMES[gameId];
+    if (!g) throw new Error('Unknown game');
+    const room = new Room(gameId, socket.data.pid, true);
+    room.local = true; room.demo = true; room.isPrivate = true;
+    rooms.set(room.code, room);
+    room.players = [];
+    const n = Math.max(g.min, Math.min(g.max, 4));
+    for (let i = 0; i < n; i++) addBot(room, [3, 2, 3, 1][i % 4]);
+    startGame(room);
+    joinRoom(socket, room);
+  }));
+
   socket.on('addBot', guard(level => {
     const room = myRoom(); hostOnly(room);
     addBot(room, level);
@@ -302,6 +318,7 @@ io.on('connection', socket => {
     for (const c of (Array.isArray(codes) ? codes : []).slice(0, 12)) {
       const r = rooms.get(String(c).toUpperCase());
       if (!r) continue;
+      if (r.demo) continue;
       const mine = r.local ? r.hostPid === socket.data.pid : r.seatOf(socket.data.pid) >= 0;
       if (mine) out.push({ code: r.code, gameId: r.gameId, name: r.game.name, phase: r.phase, local: !!r.local, players: r.players.length });
     }

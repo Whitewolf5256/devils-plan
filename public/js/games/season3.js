@@ -10,7 +10,7 @@ GameUI['point-omok'] = {
     const bidding = v.phase === 'bid' && me >= 0 && !v.myBids && !v.over;
     const spots = v.spots || (selecting ? ui.sel : []);
     const win = new Set((v.winLines || []).flat());
-    let svg = `<svg class="board linkboard" data-nodrag viewBox="0 0 ${size} ${size}" style="width:100%;max-width:${size}px;height:auto;touch-action:${proving || myPlace ? 'none' : 'auto'}"><rect width="${size}" height="${size}" rx="8" fill="#1b1611"/>`;
+    let svg = `<svg class="board" viewBox="0 0 ${size} ${size}" style="width:100%;max-width:${size}px;height:auto"><rect width="${size}" height="${size}" rx="8" fill="#1b1611"/>`;
     for (let i = 0; i < N; i++) svg += `<line x1="${M}" y1="${M + i * S}" x2="${M + (N - 1) * S}" y2="${M + i * S}" stroke="#6b5636"/><line x1="${M + i * S}" y1="${M}" x2="${M + i * S}" y2="${M + (N - 1) * S}" stroke="#6b5636"/>`;
     [[3, 3], [3, 11], [11, 3], [11, 11], [7, 7]].forEach(([r, c]) => svg += `<circle cx="${M + c * S}" cy="${M + r * S}" r="3.5" fill="#6b5636"/>`);
     const lastSet = new Set(v.lastRound && v.phase !== 'select' ? v.lastRound.spots : []);
@@ -47,7 +47,7 @@ GameUI['point-omok'] = {
     }
     el.innerHTML = statusBar(msg, v.deadline, `<span class="tag">Round ${v.round}</span>`, !controls) +
       `<div class="score-row">${[0, 1].map(i => nameChip(ctx, i, `${colorOf(i)}${i === me ? ` · <b>${v.myBank}</b> pts` : ''}${v.selector === i ? ' <span class="tag gold">selector</span>' : ''}${v.phase === 'bid' && v.bidDone[i] ? ' ✓' : ''}`)).join('')}</div>` +
-      `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap" style="display:block;flex:1 1 320px;width:100%;max-width:${size}px">${svg}<div class="muted small" style="margin-top:6px;text-align:center"><span style="color:#f5c518">◯</span> last move &nbsp; <span style="color:#8d96a8">◌</span> move before</div></div><div class="col" style="min-width:260px;flex:1;max-width:420px">${controls}${last}</div></div>`;
+      `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap" style="display:block;flex:1 1 300px;max-width:${size}px">${svg}</div><div class="col" style="min-width:260px;flex:1;max-width:420px">${controls}${last}</div></div>`;
     on(el, '[data-i]', 'click', n => {
       const i = Number(n.dataset.i);
       if (ui.sel.includes(i)) ui.sel = ui.sel.filter(x => x !== i); else if (ui.sel.length < 3) ui.sel.push(i);
@@ -121,7 +121,7 @@ GameUI['card-janggi'] = {
       <div class="box"><h4>Cards</h4>${v.cards.map(c => `<div class="small">${ICON[c]} <b>${c}</b> — ${esc(v.cardInfo[c])}</div>`).join('')}</div></div>`;
     el.innerHTML = statusBar(msg, v.deadline, `<span class="tag">Round ${v.round}/3</span><span class="tag">Cards played ${v.played}/60</span>`, !myTurn && !controls) +
       `<div class="score-row">${[0, 1].map(i => nameChip(ctx, i, `<b>${v.wins[i]}</b> wins ${i === 0 ? '<span class="tag red">red</span>' : '<span class="tag">blue</span>'}${v.first === i ? ' <span class="tag gold">first</span>' : ''}`, v.turn === i && v.phase === 'play' ? 'turn' : '')).join('')}</div>` +
-      controls + `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap" style="display:block;flex:1 1 320px;width:100%;max-width:${size}px">${svg}<div class="muted small" style="margin-top:6px;text-align:center"><span style="color:#f5c518">◯</span> last move &nbsp; <span style="color:#8d96a8">◌</span> move before</div></div>${side}</div>`;
+      controls + `<div class="row" style="align-items:flex-start;justify-content:center;gap:20px"><div class="boardwrap">${svg}</div>${side}</div>`;
     on(el, '[data-card]', 'click', b => { const c = b.dataset.card; if (ui.order.includes(c)) ui.order = ui.order.filter(x => x !== c); else if (ui.order.length < v.needCount) ui.order.push(c); ctx.rerender(); });
     const a = $('#arr', el); if (a) a.addEventListener('click', () => { ctx.send({ type: 'arrange', order: ui.order }); ui.order = []; });
     const ac = $('#arrclr', el); if (ac) ac.addEventListener('click', () => { ui.order = []; ctx.rerender(); });
