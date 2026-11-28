@@ -1,4 +1,4 @@
-# The Devil's Plan: Game Room
+# The Devil's Plan & The Genius: Game Room
 
 This site lets you play **60 games from all three seasons of The Devil's Plan** in a web browser:
 
@@ -16,6 +16,10 @@ You can play three ways:
 - **On this device:** pass one phone, tablet or laptop around the table. When the next player has to act, a "pass the device" screen hides the previous player's secret cards, bids or numbers.
 
 The server enforces the rules, so hidden information is never sent to the other players' browsers.
+
+## The Genius (2013–2015)
+
+21 death matches and finals so far: Indian Poker · Indian Hold'em · Double-sided Poker · Black and White · Black and White II · Betting Black and White · Winning Streak · Betting Rock-Paper-Scissors · Sun, Moon, Star · Gyul! Hap! · Same Picture Hunt · Same Number Hunt · Quattro · Truth Detector · Mystery Sign · Twelve Janggi · Memory Maze · Monorail · Number Janggi · Laser Chess · Tactical Yutnori. Switch shows with **The Genius** in the top bar.
 
 ## The games
 
@@ -43,7 +47,7 @@ Online rooms have chat for alliances, bluffing and negotiation, plus a game log.
 
 ### Option A: From this PC (quickest)
 
-Double-click **`START-ONLINE.bat`**.
+Double-click **`START-ONLINE.bat`**. If port 3000 is busy it picks the next free port. It downloads cloudflared once and checks the download works; a damaged download is fetched again.
 
 It starts the server, opens a free Cloudflare tunnel and prints a public `https://â€¦.trycloudflare.com` link to share. The site is only online while that window stays open. You get a new link each time you run it.
 

@@ -86,3 +86,5 @@ const gen = {
 };
 gen['wall-go-2'] = gen['wall-go'];
 module.exports = gen;
+
+Object.assign(module.exports, require('./genius').C);

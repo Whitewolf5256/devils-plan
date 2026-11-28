@@ -20,7 +20,7 @@
     const q = new URLSearchParams(location.search).get('room');
     if (m) return { page: 'room', code: m[1].toUpperCase() };
     if (q) return { page: 'room', code: q.toUpperCase() };
-    return { page: 'home' };
+    return { page: 'home', show: /^#\/genius/.test(location.hash) ? 'genius' : 'devils-plan' };
   }
   function go(hash) { if (location.hash !== hash) location.hash = hash; else onRoute(); }
   window.addEventListener('hashchange', onRoute);
@@ -92,7 +92,7 @@
   function header() {
     return `<header class="top ${route.page === 'room' ? 'solid' : ''}">
       <a class="brand" href="#/"><div class="logo"><span>THE</span> DEVIL'S PLAN</div></a>
-      <nav class="navlinks"><a data-jump="s1">Season 1</a><a data-jump="s2">Season 2</a><a data-jump="s3">Season 3</a><a data-jump="rooms">Open tables</a></nav>
+      <nav class="navlinks"><a href="#/" class="${route.show !== 'genius' ? 'cur' : ''}">The Devil's Plan</a><a href="#/genius" class="${route.show === 'genius' ? 'cur' : ''}">The Genius</a><a data-jump="s1">Season 1</a><a data-jump="s2">Season 2</a><a data-jump="s3">Season 3</a>${route.show === 'genius' ? '<a data-jump="s4">Season 4</a>' : ''}<a data-jump="rooms">Open tables</a></nav>
       <div class="spacer"></div>
       <div class="who"><span class="conn ${connected ? 'on' : 'off'}" id="conn" title="${connected ? 'Connected' : 'Disconnected'}"></span>
         <input class="input" id="name" maxlength="18" value="${esc(myName)}" title="Your display name" style="width:140px"></div>
@@ -126,53 +126,94 @@
   /* ---------------- home ---------------- */
   const typeOf = g => (g.meta && g.meta.type) || 'Game';
   const metaLine = g => `${g.meta && g.meta.day ? 'Day ' + g.meta.day + ' · ' : ''}${typeOf(g)}`;
+  const showOf = g => (g.meta && g.meta.show) || 'devils-plan';
+  const artKey = g => showOf(g) === 'genius' ? 'g' + g.season : g.season;
+  const matchPct = id => 90 + (id.split('').reduce((t, c) => t + c.charCodeAt(0), 0) % 10);
+  const GENRES = { Final: ['Final', 'Head-to-head'], 'Prison match': ['Prison match', 'Survival'], 'Death match': ['Death match', 'Survival'], 'Exile match': ['Exile', 'Puzzle'], 'Main match': ['Main match', 'Strategy'], 'Prize match': ['Prize match', 'Puzzle'], 'Mini-game': ['Mini-game', 'Speed'], 'Hidden stage': ['Hidden stage', 'Puzzle'] };
   function posterHTML(g) {
     const R = RULES[g.id] || {};
+    const genres = [...(GENRES[typeOf(g)] || [typeOf(g)]), (R.players || '').replace(' players', 'P')];
     return `<div class="poster" tabindex="0" data-open="${g.id}">
-      ${posterSVG(g.id, g.season, ART[g.id] || R.art)}
+      ${posterSVG(g.id, artKey(g), ART[g.id] || R.art)}
       <div class="shade"></div>
-      <div class="num">S${g.season}</div>
-      ${R.adapted ? '<span class="tag violet badge">Adapted</span>' : ''}
-      <div class="ttl"><h3>${esc(g.name)}</h3><div class="m"><span class="type">${esc(typeOf(g))}</span><span>${esc(R.players || '')}</span></div></div>
+      ${R.adapted ? '<span class="tag badge">ADAPTED</span>' : ''}
+      <div class="ttl"><h3>${esc(g.name)}</h3></div>
+      <div class="hovercard">
+        <div class="circles"><button class="circ play" data-quick="${g.id}" title="Play vs bots">▶</button><button class="circ" data-quickonline="${g.id}" title="Create an online room">+</button><button class="circ more" data-open="${g.id}" title="More info">⌄</button></div>
+        <div class="hm"><span class="match">${matchPct(g.id)}% Match</span><span class="box">${g.min === g.max ? g.min : g.min + '–' + g.max}P</span><span>S${g.season}${g.meta.day ? ':D' + g.meta.day : ''}</span></div>
+        <div class="genres">${genres.filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>
+      </div>
     </div>`;
   }
   function renderHome() {
-    const feat = games.find(g => g.id === 'wall-go') || games[0];
-    const featR = feat ? RULES[feat.id] || {} : {};
-    const rows = SEASONS.map(se => {
-      const list = games.filter(g => g.season === se.n);
-      return `<section class="rowsec" id="row-s${se.n}">
-        <div class="rowhead"><h2>${esc(se.sub)}: ${esc(se.title)}</h2><span class="sub">${se.year} · ${list.length} games</span></div>
-        <div class="rail">${list.map(posterHTML).join('')}</div></section>`;
+    const show = route.show || 'devils-plan', S = SHOWS[show];
+    const list = games.filter(g => showOf(g) === show);
+    if (!list.length) { app.innerHTML = header() + '<div class="hero"><div class="copy"><h1><span class="l2">Loading…</span></h1></div></div>'; bindHeader(); return; }
+    const feat = list.find(g => g.id === S.featured) || list[0];
+    const top = S.top10.map(id => list.find(g => g.id === id)).filter(Boolean).slice(0, 10);
+    const rows = S.seasons.map(se => {
+      const sl = list.filter(g => g.season === se.n);
+      if (!sl.length) return '';
+      return `<section class="rowsec" id="row-s${se.n}"><div class="rowhead"><h2>${esc(se.sub)}: ${esc(se.title)}</h2><span class="sub">${se.year} · ${sl.length} games</span></div><div class="rail">${sl.map(posterHTML).join('')}</div></section>`;
     }).join('');
-    const finals = games.filter(g => /Final/.test(typeOf(g)));
-    const prison = games.filter(g => /Prison|Exile|Death/.test(typeOf(g)));
-    const extraRow = (id, title, list) => list.length ? `<section class="rowsec" id="row-${id}"><div class="rowhead"><h2>${title}</h2><span class="sub">${list.length} games</span></div><div class="rail">${list.map(posterHTML).join('')}</div></section>` : '';
+    const byType = (title, re) => { const l = list.filter(g => re.test(typeOf(g))); return l.length ? `<section class="rowsec"><div class="rowhead"><h2>${title}</h2></div><div class="rail">${l.map(posterHTML).join('')}</div></section>` : ''; };
+    const toprow = top.length ? `<section class="rowsec toprow"><div class="rowhead"><h2>Top 10 Games Today</h2></div><div class="rail">${top.map((g, i) => `<div class="topcard" data-open="${g.id}"><div class="big">${i + 1}</div>${posterHTML(g)}</div>`).join('')}</div></section>` : '';
+    const other = show === 'genius' ? 'devils-plan' : 'genius';
     app.innerHTML = header() + `
       <section class="hero">
-        ${heroEmblem()}
+        <div class="backdrop">${posterSVG('hero-' + show, show === 'genius' ? 'g3' : 2, S.heroArt, { big: true })}</div>
         <div class="copy">
-          <div class="kicker">THE GAME ROOM</div>
-          <h1><span class="l1">THE</span><span class="l2">DEVIL'S PLAN</span></h1>
-          <div class="meta"><span class="match">${games.length} games</span><span>3 seasons</span><span class="box">ONLINE</span><span class="box">LOCAL</span></div>
-          <p>Every main match, prison match and final from all three seasons. Gather your rivals online, or pass one device around the table.</p>
-          <div class="ctas">
-            <button class="btn white" data-jump="s1">▶ Browse games</button>
-            ${feat ? `<button class="btn" data-open="${feat.id}">ⓘ Featured: ${esc(feat.name)}</button>` : ''}
-          </div>
+          <div class="kicker">S E R I E S</div>
+          <h1><span class="l1">THE</span><span class="l2">${S.titleHTML}</span></h1>
+          <div class="meta"><span class="match">98% Match</span><span>${S.years}</span><span class="box">16+</span><span>${S.seasons.length} Seasons</span><span class="box">HD</span></div>
+          <p>${esc(S.blurb)}</p>
+          <div class="ctas"><button class="btn white" data-quick="${feat.id}">▶&nbsp; Play</button><button class="btn info" id="show-more">ⓘ&nbsp; More Info</button></div>
         </div>
+        <div class="maturity">16+</div>
       </section>
       <div class="rows">
         <div class="rooms" id="row-rooms"><div id="rooms"></div></div>
+        ${toprow}
         ${rows}
-        ${extraRow('finals', 'The Finals', finals)}
-        ${extraRow('prison', 'Prison & Exile Matches', prison)}
-        <div class="foot">A fan-made tribute. Not affiliated with Netflix or the show's producers.<br>${esc(SOURCES)}</div>
+        ${byType('The Finals', /Final/)}
+        ${byType(show === 'genius' ? 'Death Matches' : 'Prison & Exile Matches', /Prison|Exile|Death/)}
+        <section class="rowsec"><div class="rowhead"><h2>Because you watched ${esc(S.name)}</h2></div><div class="rail">${games.filter(g => showOf(g) === other).slice(0, 12).map(posterHTML).join('')}</div></section>
+        <div class="foot">A fan-made tribute. Not affiliated with Netflix or the shows' producers.<br>${esc(SOURCES)}</div>
       </div>`;
     bindHeader();
     renderRooms();
-    on(app, '[data-open]', 'click', el => showTitle(el.dataset.open));
+    on(app, '[data-open]', 'click', (el, e) => { e.stopPropagation(); showTitle(el.dataset.open); });
+    on(app, '[data-quick]', 'click', (el, e) => { e.stopPropagation(); quickBots(el.dataset.quick); });
+    on(app, '[data-quickonline]', 'click', (el, e) => { e.stopPropagation(); socket.emit('create', { gameId: el.dataset.quickonline }); });
     on(app, '.poster', 'keydown', (el, e) => { if (e.key === 'Enter') showTitle(el.dataset.open); });
+    $('#show-more').addEventListener('click', () => showSeries(show));
+  }
+  function quickBots(id) {
+    const g = games.find(x => x.id === id); if (!g) return;
+    socket.emit('createLocal', { gameId: id, names: [myName] });
+    const nb = Math.max(g.min - 1, Math.min(g.max - 1, 3));
+    for (let i = 0; i < nb; i++) socket.emit('addBot', 2);
+    socket.emit('start');
+  }
+  function showSeries(show) {
+    const S = SHOWS[show], list = games.filter(g => showOf(g) === show);
+    const bg = document.createElement('div'); bg.className = 'modal-bg';
+    let season = S.seasons[0].n;
+    const eps = () => list.filter(g => g.season === season).map((g, i) => { const R = RULES[g.id] || {}; return `<div class="ep" data-ep="${g.id}"><div class="no">${i + 1}</div><div class="thumb">${posterSVG(g.id, artKey(g), ART[g.id] || R.art)}<div class="play"><span>▶</span></div></div><div><div class="t1">${esc(g.name)}<span>${esc(R.players || '')}</span></div><p>${esc(metaLine(g))} — ${esc(R.blurb || '')}</p></div></div>`; }).join('');
+    bg.innerHTML = `<div class="modal"><button class="x">✕</button>
+      <div class="banner-art">${posterSVG('hero-' + show, show === 'genius' ? 'g3' : 2, S.heroArt, { big: true })}<div class="t"><h2>${S.name}</h2><div class="acts"><button class="btn white" id="sm-play">▶&nbsp; Play</button><button class="circ" title="Online room" id="sm-online">+</button></div></div></div>
+      <div class="body"><div class="twocol"><div><div class="metarow"><span class="match">98% Match</span><span>${S.years}</span><span class="box">16+</span><span>${S.seasons.length} Seasons</span><span class="box">HD</span></div><p style="font-size:15px;line-height:1.5">${esc(S.blurb)}</p></div>
+        <div class="side"><div><span>Games:</span> <b>${list.length} playable</b></div><div><span>Modes:</span> <b>Online, on this device, vs bots</b></div><div><span>This show is:</span> <b>Cerebral, Suspenseful, Competitive</b></div></div></div>
+        <div class="episodes"><h3>Games <select id="sm-season">${S.seasons.map(se => `<option value="${se.n}">${esc(se.sub)}</option>`).join('')}</select></h3><div id="sm-eps">${eps()}</div></div></div></div>`;
+    document.body.appendChild(bg);
+    const close = () => bg.remove();
+    bg.addEventListener('click', e => { if (e.target === bg) close(); });
+    $('.x', bg).addEventListener('click', close);
+    $('#sm-season', bg).addEventListener('change', e => { season = Number(e.target.value); $('#sm-eps', bg).innerHTML = eps(); bindEps(); });
+    const bindEps = () => on(bg, '[data-ep]', 'click', el => { close(); showTitle(el.dataset.ep); });
+    bindEps();
+    $('#sm-play', bg).addEventListener('click', () => { close(); quickBots(S.featured); });
+    $('#sm-online', bg).addEventListener('click', () => { close(); socket.emit('create', { gameId: S.featured }); });
   }
   function renderRooms() {
     const el = $('#rooms');
@@ -195,11 +236,12 @@
     const bg = document.createElement('div');
     bg.className = 'modal-bg';
     bg.innerHTML = `<div class="modal"><button class="x" aria-label="Close">✕</button>
-      <div class="banner-art">${posterSVG(g.id, g.season, ART[g.id] || R.art, { big: true })}<div class="t"><h2>${esc(g.name)}</h2></div></div>
+      <div class="banner-art">${posterSVG(g.id, artKey(g), ART[g.id] || R.art, { big: true })}<div class="t"><h2>${esc(g.name)}</h2>
+        ${rulesOnly ? '' : `<div class="acts"><button class="btn white lg" id="m-bots">▶&nbsp; Play vs bots</button><button class="btn info lg" id="m-online">Play online</button><button class="btn info lg" id="m-local">On this device</button></div>`}</div></div>
       <div class="body">
-        <div class="metarow"><span class="match">Season ${g.season}</span><span>${esc(metaLine(g))}</span><span class="tag">${esc(R.players || `${g.min}–${g.max} players`)}</span>${R.adapted ? '<span class="tag violet">Adapted</span>' : ''}</div>
+        <div class="metarow"><span class="match">${matchPct(g.id)}% Match</span><span>${showOf(g) === 'genius' ? 'The Genius' : "The Devil's Plan"} · Season ${g.season}</span><span>${esc(metaLine(g))}</span><span class="box">${esc(R.players || `${g.min}–${g.max} players`)}</span>${R.adapted ? '<span class="tag violet">Adapted</span>' : ''}</div>
         <p style="font-size:16px;margin:0 0 16px">${esc(R.blurb || '')}</p>
-        ${rulesOnly ? '' : `<div class="row"><button class="btn white lg" id="m-online">▶ Play online</button><button class="btn lg" id="m-local">Play on this device</button><button class="btn lg gold" id="m-bots">🤖 Play vs bots</button></div>
+        ${rulesOnly ? '' : `
         <div class="localbox" id="m-botbox" hidden>
           <div class="row"><b>Opponents</b><span style="flex:1"></span><button class="btn sm" id="mb-minus">−</button><span id="mb-n" class="roomcode"></span><button class="btn sm" id="mb-plus">+</button></div>
           <div class="row" style="margin-top:10px"><b>Difficulty</b>${[[1, 'Easy'], [2, 'Medium'], [3, 'Hard']].map(([l, t]) => `<button class="btn sm ${l === 2 ? 'on' : ''}" data-lvl="${l}">${t}</button>`).join('')}<button class="btn sm" data-lvl="0">Mixed</button></div>

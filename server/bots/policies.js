@@ -700,3 +700,6 @@ P['scale-game'] = B => { const p = B.s.p[B.seat]; return p.done ? null : { type:
 P['remove-one'].always = false;
 
 module.exports = P;
+
+const GEN = require('./genius');
+Object.assign(module.exports, GEN.P);

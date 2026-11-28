@@ -1,7 +1,4 @@
 @echo off
 title The Devil's Plan - Local
-cd /d "%~dp0"
-if not exist node_modules call npm install --omit=dev
-start "" http://localhost:3000
-node server.js
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0start-local.ps1"
 pause

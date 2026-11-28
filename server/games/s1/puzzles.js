@@ -272,7 +272,7 @@ const layingGrass = {
     if (s.stoneOwed === seat && a.stone) { const [r, c] = a.stone.map(Number); if (lgFree(s, r, c)) { s.stones.add(r + ',' + c); } s.stoneOwed = null; }
     lgNext(s, now);
   },
-  tick(s, now) { if (s.over || !s.deadline || now < s.deadline) return false; if (s.phase === 'base') { let r, c; do { r = rint(0, s.N - 1); c = rint(0, s.N - 1); } while (!lgFree(s, r, c)); layingGrass.action(s, s.order[s.turn], { r, c }, now); } else { s.qi++; lgNext(s, now); } return true; },
+  tick(s, now) { if (s.over || !s.deadline || now < s.deadline) return false; if (s.phase === 'base') { let r, c; do { r = rint(0, s.N - 1); c = rint(0, s.N - 1); } while (!lgFree(s, r, c) || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dr, dc]) => s.grid[r + dr] && s.grid[r + dr][c + dc] >= 0)); layingGrass.action(s, s.order[s.turn], { r, c }, now); } else { s.qi++; lgNext(s, now); } return true; },
   view(s) { return { n: s.n, N: s.N, grid: s.grid, special: s.special, stones: [...s.stones], order: s.order, turn: s.turn, cur: s.order[s.turn], phase: s.phase, round: s.round, next: s.queue.slice(s.qi, s.qi + 6), coupons: s.coupons, pieces: s.pieces, deadline: s.deadline, final: s.final || null, over: s.over, result: s.result, log: s.log.slice(-30) }; },
 };
 function lgFree(s, r, c) { return r >= 0 && c >= 0 && r < s.N && c < s.N && s.grid[r][c] < 0 && !s.stones.has(r + ',' + c); }

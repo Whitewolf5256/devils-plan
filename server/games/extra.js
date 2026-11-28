@@ -7,4 +7,7 @@ module.exports = [
   ...require('./s3/mainMatches'),
   ...require('./s3/puzzles'),
   ...require('./s3/social'),
+  ...require('./genius/duels1'),
+  ...require('./genius/duels2'),
+  ...require('./genius/boards'),
 ];
