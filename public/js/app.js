@@ -120,7 +120,7 @@
     </header>`;
   }
   function bindHeader() {
-    $('#series').addEventListener('change', e => { filter.q = ''; filter.players = 'any'; go('#/s/' + e.target.value); });
+    $('#series').addEventListener('change', e => { filter.q = ''; go('#/s/' + e.target.value); });
     const qi = $('#q');
     qi.addEventListener('input', () => { filter.q = qi.value; if (route.page !== 'home') go('#/s/' + (route.show || 'devils-plan')); else renderBrowse(); });
     $('#name').addEventListener('change', e => { myName = e.target.value.trim().slice(0, 18) || myName; store.set('dp_name', myName); socket.emit('setName', myName); });
@@ -170,9 +170,10 @@
   }
   function renderHome() {
     const show = route.show || 'devils-plan', S = SHOWS[show];
-    const list = games.filter(g => showOf(g) === show);
+    let list = games.filter(g => showOf(g) === show);
     if (!list.length) { app.innerHTML = header() + '<div class="hero"><div class="copy"><h1><span class="l2">Loading…</span></h1></div></div>'; bindHeader(); return; }
     const feat = list.find(g => g.id === S.featured) || list[0];
+    list = list.filter(playersMatch); // the player-count chips filter every row
     const top = S.top10.map(id => list.find(g => g.id === id)).filter(Boolean).slice(0, 10);
     const rows = S.seasons.map(se => {
       const sl = list.filter(g => g.season === se.n);
@@ -205,7 +206,7 @@
         ${byType('Main Matches', /Main/)}
         ${byType('The Finals', /Final/)}
         ${byType(show === 'genius' ? 'Death Matches' : 'Prison & Exile Matches', /Prison|Exile|Death/)}
-        <section class="rowsec"><div class="rowhead"><h2>More from ${esc(SHOWS[other].name)}</h2></div><div class="rail">${games.filter(g => showOf(g) === other).slice(0, 12).map(posterHTML).join('')}</div></section>
+        <section class="rowsec"><div class="rowhead"><h2>More from ${esc(SHOWS[other].name)}</h2></div><div class="rail">${games.filter(g => showOf(g) === other && playersMatch(g)).slice(0, 12).map(posterHTML).join('')}</div></section>
         </div>
         <div class="foot">A fan-made collection of game-show games. Not affiliated with Netflix or the shows' producers.<br>${esc(SOURCES)}</div>
       </div>`;
@@ -213,7 +214,7 @@
     renderRooms();
     renderContinue();
     if (recent().length) socket.emit('myRooms', recent());
-    on(app, '[data-pf]', 'click', b => { filter.players = b.dataset.pf; $$('[data-pf]').forEach(x => x.classList.toggle('on', x === b)); renderBrowse(); });
+    on(app, '[data-pf]', 'click', b => { filter.players = b.dataset.pf; const y = window.scrollY; renderHome(); window.scrollTo(0, y); });
     renderBrowse();
     on(app, '[data-open]', 'click', (el, e) => { e.stopPropagation(); showTitle(el.dataset.open); });
     on(app, '[data-quick]', 'click', (el, e) => { e.stopPropagation(); quickBots(el.dataset.quick); });
@@ -233,7 +234,7 @@
     const box = $('#browse'), def = $('#rowsdefault');
     if (!box) return;
     const q = filter.q.trim().toLowerCase();
-    if (!q && filter.players === 'any') { box.innerHTML = ''; def.hidden = false; return; }
+    if (!q) { box.innerHTML = ''; def.hidden = false; return; }
     const hits = games.filter(g => { const R = RULES[g.id] || {}; const hay = `${g.name} ${R.blurb || ''} ${typeOf(g)} ${SHOWS[showOf(g)].name} season ${g.season}`.toLowerCase(); return (!q || q.split(/\s+/).every(w => hay.includes(w))) && playersMatch(g); });
     def.hidden = true;
     box.innerHTML = `<section class="rowsec"><div class="rowhead"><h2>${hits.length} game${hits.length === 1 ? '' : 's'}${q ? ` for “${esc(filter.q)}”` : ''}${filter.players !== 'any' ? ` · ${filter.players === '1' ? 'solo' : filter.players + ' players'}` : ''}</h2></div>
