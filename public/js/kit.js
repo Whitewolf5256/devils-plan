@@ -57,27 +57,95 @@ const KIT = {
     Object.entries(ui.pl).forEach(([i, cells]) => cells.forEach(([r, c]) => cellOwner[r + ',' + c] = Number(i)));
     const outSet = outline ? new Set(outline.map(([r, c]) => r + ',' + c)) : null;
     const S = 34;
-    let svg = `<svg class="board" viewBox="0 0 ${C * S + 2} ${R * S + 2}" width="${C * S + 2}">`;
+    let svg = `<svg class="board" id="${prefix}-board" viewBox="0 0 ${C * S + 2} ${R * S + 2}" width="${C * S + 2}" style="max-width:100%;height:auto;touch-action:none">`;
     for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
       const k = r + ',' + c, own = cellOwner[k];
       const inOut = !outSet || outSet.has(k);
-      svg += `<rect x="${c * S + 1}" y="${r * S + 1}" width="${S - 2}" height="${S - 2}" rx="3" data-pcell="${r},${c}" class="hl" fill="${own !== undefined ? seatColor(own + 2) : inOut ? (outSet ? 'rgba(212,175,55,.18)' : '#16161b') : '#0a0a0c'}" stroke="${outSet && inOut ? 'rgba(212,175,55,.5)' : '#24242b'}"/>`;
+      svg += `<rect x="${c * S + 1}" y="${r * S + 1}" width="${S - 2}" height="${S - 2}" rx="3" data-pcell="${r},${c}" class="hl" style="cursor:${own !== undefined ? 'grab' : 'pointer'}" fill="${own !== undefined ? seatColor(own + 2) : inOut ? (outSet ? 'rgba(212,175,55,.18)' : '#16161b') : '#0a0a0c'}" stroke="${outSet && inOut ? 'rgba(212,175,55,.5)' : '#24242b'}"/>`;
     }
-    svg += '</svg>';
+    svg += `<g id="${prefix}-prev" pointer-events="none"></g></svg>`;
     const tray = pieces.map((p, i) => {
       const cells = orient(i), pr = Math.max(...cells.map(x => x[0])) + 1, pc = Math.max(...cells.map(x => x[1])) + 1, s = 16;
       const placed = !!ui.pl[i];
-      return `<div class="box" style="padding:8px;cursor:pointer;${ui.sel === i ? 'border-color:var(--gold)' : ''};opacity:${placed ? .35 : 1}" data-psel="${i}">
-        <svg width="${pc * s}" height="${pr * s}">${cells.map(([r, c]) => `<rect x="${c * s}" y="${r * s}" width="${s - 1}" height="${s - 1}" fill="${seatColor(i + 2)}"/>`).join('')}</svg></div>`;
+      return `<div class="box" style="padding:8px;cursor:grab;touch-action:none;${ui.sel === i ? 'border-color:var(--gold)' : ''};opacity:${placed ? .35 : 1}" data-psel="${i}">
+        <svg width="${pc * s}" height="${pr * s}" data-tray-s="${s}">${cells.map(([r, c]) => `<rect x="${c * s}" y="${r * s}" width="${s - 1}" height="${s - 1}" fill="${seatColor(i + 2)}"/>`).join('')}</svg></div>`;
     }).join('');
-    const html = `<div class="row" style="align-items:flex-start;gap:18px;justify-content:center">
+    const html = `<div class="row" data-nodrag style="align-items:flex-start;gap:18px;justify-content:center">
       <div class="boardwrap">${svg}</div>
       <div class="col" style="max-width:340px"><div class="row" style="gap:8px">${tray}</div>
       <div class="row"><button class="btn sm" id="${prefix}-rot">⟳ Rotate</button>${flip ? `<button class="btn sm" id="${prefix}-flip">⇋ Flip</button>` : ''}<button class="btn sm ghost" id="${prefix}-clear">Clear board</button></div>
-      <div class="muted small">Select a piece, then tap a square to drop its top-left cell there. Tap a placed piece to pick it up.</div></div></div>`;
+      <div class="muted small">Drag a piece onto the board, or drag a placed piece to move it (drop it off the board to take it back). Tap a selected piece to rotate it. Tapping a square also drops the selected piece there.</div></div></div>`;
+    let dragged = false;
+    const fits = (cells, ignore) => cells.every(([a, b2]) => a >= 0 && b2 >= 0 && a < R && b2 < C && (cellOwner[a + ',' + b2] === undefined || cellOwner[a + ',' + b2] === ignore));
+    // Drag and drop with mouse, pen or finger. `grab` is the cell of the oriented piece held under the pointer.
+    const startDrag = (el, e, i, grab, fromBoard, onChange) => {
+      if (e.button > 0) return;
+      const board = $('#' + prefix + '-board', el), prev = $('#' + prefix + '-prev', el);
+      if (!board) return;
+      const shape = orient(i), x0 = e.clientX, y0 = e.clientY;
+      let ghost = null, target = null;
+      const cellPx = () => board.getBoundingClientRect().width / (C * S + 2) * S;
+      const move = ev => {
+        if (!ghost) {
+          if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+          const px = cellPx();
+          ghost = document.createElement('div');
+          ghost.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:200;opacity:.85;filter:drop-shadow(0 6px 10px rgba(0,0,0,.6))';
+          const pr = Math.max(...shape.map(x => x[0])) + 1, pc = Math.max(...shape.map(x => x[1])) + 1;
+          ghost.innerHTML = `<svg width="${pc * px}" height="${pr * px}">${shape.map(([r, c]) => `<rect x="${c * px + 1}" y="${r * px + 1}" width="${px - 2}" height="${px - 2}" rx="3" fill="${seatColor(i + 2)}"/>`).join('')}</svg>`;
+          document.body.appendChild(ghost);
+          if (fromBoard) (ui.pl[i] || []).forEach(([r, c]) => { const q = board.querySelector(`[data-pcell="${r},${c}"]`); if (q) q.style.opacity = '.25'; });
+        }
+        ev.preventDefault();
+        const px = cellPx();
+        ghost.style.transform = `translate(${ev.clientX - (grab[1] + .5) * px}px, ${ev.clientY - (grab[0] + .5) * px}px)`;
+        const bb = board.getBoundingClientRect();
+        const r = Math.floor((ev.clientY - bb.top) / px), c = Math.floor((ev.clientX - bb.left) / px);
+        const onBoard = ev.clientX >= bb.left && ev.clientX <= bb.right && ev.clientY >= bb.top && ev.clientY <= bb.bottom;
+        const cells = onBoard ? shape.map(([a, b2]) => [a + r - grab[0], b2 + c - grab[1]]) : null;
+        target = cells ? { cells, ok: fits(cells, i) } : null;
+        prev.innerHTML = target ? target.cells.filter(([a, b2]) => a >= 0 && b2 >= 0 && a < R && b2 < C).map(([a, b2]) => `<rect x="${b2 * S + 1}" y="${a * S + 1}" width="${S - 2}" height="${S - 2}" rx="3" fill="${target.ok ? 'rgba(120,220,130,.55)' : 'rgba(229,56,59,.55)'}" stroke="${target.ok ? '#7bdc85' : '#e5383b'}"/>`).join('') : '';
+      };
+      const up = () => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.removeEventListener('pointercancel', up);
+        if (!ghost) return;
+        ghost.remove();
+        dragged = true; setTimeout(() => { dragged = false; }, 0);
+        if (target && target.ok) {
+          ui.pl[i] = target.cells;
+          const next = pieces.findIndex((_, k) => !ui.pl[k]); ui.sel = next >= 0 ? next : i;
+        } else if (target) toast('It does not fit there', 'info');
+        else if (fromBoard) { delete ui.pl[i]; ui.sel = i; }
+        ctx.rerender(); onChange && onChange();
+      };
+      document.addEventListener('pointermove', move, { passive: false });
+      document.addEventListener('pointerup', up);
+      document.addEventListener('pointercancel', up);
+    };
     const bind = (el, onChange) => {
-      on(el, '[data-psel]', 'click', b => { const i = Number(b.dataset.psel); if (ui.pl[i]) delete ui.pl[i]; ui.sel = i; ctx.rerender(); });
+      on(el, '[data-psel]', 'pointerdown', (b, e) => {
+        const i = Number(b.dataset.psel), sv = $('svg', b), s = Number(sv.dataset.trayS), bb = sv.getBoundingClientRect(), shape = orient(i);
+        const r = Math.floor((e.clientY - bb.top) / s), c = Math.floor((e.clientX - bb.left) / s);
+        const grab = shape.reduce((best, p) => Math.hypot(p[0] - r, p[1] - c) < Math.hypot(best[0] - r, best[1] - c) ? p : best, shape[0]);
+        startDrag(el, e, i, grab, false, onChange);
+      });
+      on(el, '[data-pcell]', 'pointerdown', (b, e) => {
+        const [r, c] = b.dataset.pcell.split(',').map(Number), i = cellOwner[r + ',' + c];
+        if (i === undefined) return;
+        const cells = ui.pl[i], mr = Math.min(...cells.map(x => x[0])), mc = Math.min(...cells.map(x => x[1]));
+        startDrag(el, e, i, [r - mr, c - mc], true, onChange);
+      });
+      on(el, '[data-psel]', 'click', b => {
+        if (dragged) return;
+        const i = Number(b.dataset.psel);
+        if (ui.sel === i && !ui.pl[i]) { const o = ui.orient[i] = ui.orient[i] || { rot: 0, flip: false }; o.rot = (o.rot + 1) % 4; }
+        else { if (ui.pl[i]) delete ui.pl[i]; ui.sel = i; }
+        ctx.rerender();
+      });
       on(el, '[data-pcell]', 'click', b => {
+        if (dragged) return;
         const [r, c] = b.dataset.pcell.split(',').map(Number), k = r + ',' + c;
         if (cellOwner[k] !== undefined) { const i = cellOwner[k]; delete ui.pl[i]; ui.sel = i; ctx.rerender(); onChange && onChange(); return; }
         if (ui.sel === undefined || ui.sel === null) return toast('Select a piece first', 'info');

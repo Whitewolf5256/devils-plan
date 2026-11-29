@@ -259,6 +259,7 @@ const FCOL = ['red', 'yellow', 'green', 'blue'];
 const fourWay = {
   id: 'four-player-three', name: 'Four Player Three in a Row', ...S1('Prize match', 6), min: 4, max: 4, secret: true,
   options: [timerOpt(60)],
+  winners: s => s.roundWins.some(r => r.owners.includes(s.guest)) ? [s.guest] : s.names.map((_, i) => i).filter(i => i !== s.guest),
   active: s => s.phase === 'play' ? [s.colorOwner[s.turn]] : [],
   setup({ names, options, now }) {
     const s = { n: 4, names, guest: rint(0, 3), round: 0, perm: shuffle([0, 1, 2, 3]), timer: Number(options.timer) || 0, roundWins: [], passes: 0, over: false, result: '', log: ['One of you is secretly the guest. The guest must not win a round.'] };

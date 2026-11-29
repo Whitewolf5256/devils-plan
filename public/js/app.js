@@ -12,6 +12,7 @@
   const socket = io({ transports: ['websocket', 'polling'] });
   let games = [], room = null, roomList = [], connected = false, clockOffset = 0;
   let ui = {}, uiKey = '', lastChatLen = 0;
+  let party = null, pendingParty = null, partyModal = null;
   let route = parseRoute();
   const local = { seat: 0, curtain: null, shownFor: null };
   const filter = { q: '', players: 'any' };
@@ -19,6 +20,8 @@
   function parseRoute() {
     const m = location.hash.match(/^#\/room\/([A-Za-z0-9]{4})/);
     const q = new URLSearchParams(location.search).get('room');
+    const pm = location.hash.match(/^#\/party\/([A-Za-z0-9]{5})/);
+    if (pm) { pendingParty = pm[1].toUpperCase(); history.replaceState(null, '', '#/'); }
     if (m) return { page: 'room', code: m[1].toUpperCase() };
     if (q) return { page: 'room', code: q.toUpperCase() };
     const sm = location.hash.match(/^#\/(?:s\/)?([a-z-]+)/);
@@ -45,7 +48,22 @@
     games = w.games.sort((a, b) => a.season - b.season || (a.meta.day || 0) - (b.meta.day || 0) || a.order - b.order);
     if (w.pid !== pid) { pid = w.pid; store.set('dp_pid', pid); }
     if (route.page === 'room') socket.emit('join', { code: route.code }); else socket.emit('watchLobby');
+    if (pendingParty) { socket.emit('partyJoin', { code: pendingParty }); pendingParty = null; }
+    else if (store.get('gc_party', '')) socket.emit('partyJoin', { code: store.get('gc_party', ''), quiet: true });
     render();
+  });
+  socket.on('party', p => {
+    const prev = party;
+    party = p;
+    store.set('gc_party', p ? p.code : '');
+    if (p && !prev) toast(`You're in party ${p.code}.`, 'info');
+    // The party moved to a new table: follow it unless you're busy at some other table.
+    if (p && prev && p.room && (!prev.room || prev.room.code !== p.room.code)) {
+      const free = route.page === 'home' || (room && room.partyCode === p.code && room.code !== p.room.code);
+      if (free) { toast(`Your party is playing ${p.room.name}.`, 'info'); go('#/room/' + p.room.code); }
+    }
+    renderPartyPill();
+    if (partyModal) drawPartyModal();
   });
   socket.on('roomList', l => { roomList = l; if (route.page === 'home') renderRooms(); });
   socket.on('toast', t => toast(t.text, t.type));
@@ -60,6 +78,7 @@
     if (r.local) syncLocalSeat();
     if (route.page !== 'room' || route.code !== r.code) { history.replaceState(null, '', '#/room/' + r.code); route = { page: 'room', code: r.code }; }
     if (firstLoad) render(); else renderRoom();
+    renderPartyPill();
   });
 
   /* rooms you can go back to */
@@ -116,7 +135,8 @@
       <label class="searchbox" title="Search">🔍<input id="q" placeholder="Titles, types, players" value="${esc(filter.q)}" autocomplete="off"></label>
       <div class="who"><span class="conn ${connected ? 'on' : 'off'}" id="conn" title="${connected ? 'Connected' : 'Disconnected'}"></span>
         <input class="input" id="name" maxlength="18" value="${esc(myName)}" title="Your display name" style="width:140px"></div>
-      <form class="row" id="joinform"><input class="input code" id="joincode" maxlength="4" placeholder="CODE"><button class="btn white sm" style="padding:8px 14px">Join</button></form>
+      <button class="btn sm partybtn ${party ? 'on' : ''}" id="partybtn" title="Play a series of games with friends and keep score">👥 Party</button>
+      <form class="row" id="joinform"><input class="input code" id="joincode" maxlength="5" placeholder="CODE" title="4-letter room code or 5-letter party code"><button class="btn white sm" style="padding:8px 14px">Join</button></form>
     </header>`;
   }
   function bindHeader() {
@@ -127,8 +147,11 @@
     $('#joinform').addEventListener('submit', e => {
       e.preventDefault();
       const c = $('#joincode').value.trim().toUpperCase();
-      if (c.length === 4) go('#/room/' + c); else toast('Enter a 4-character room code');
+      if (c.length === 4) go('#/room/' + c);
+      else if (c.length === 5) socket.emit('partyJoin', { code: c });
+      else toast('Enter a 4-letter room code or a 5-letter party code');
     });
+    $('#partybtn').addEventListener('click', openParty);
     on(app, '[data-jump]', 'click', a => {
       const go2 = () => { const t = document.getElementById('row-' + a.dataset.jump); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
       if (route.page !== 'home') { go('#/'); setTimeout(go2, 150); } else go2();
@@ -369,6 +392,7 @@
         <div class="col" style="min-width:0">
           <div class="panel stage">
             <div class="panel-h"><h2>${esc(g.name)}</h2><span class="tag gold">Season ${g.season} · ${esc(metaLine(g))}</span><span style="flex:1"></span>
+              ${room.partyCode ? `<button class="tag gold" id="roomparty" style="cursor:pointer">👥 Party ${esc(room.partyCode)}</button>` : ''}
               ${room.demo ? '<span class="tag violet">Demo</span>' : room.local ? '<span class="tag violet">Local table</span>' : `<span class="muted small">ROOM</span><span class="roomcode">${esc(room.code)}</span><button class="btn sm" id="copylink">Copy invite</button>`}
               <button class="btn sm ghost" id="confbtn" title="Ask for a second tap before submitting">${confirmOn() ? '✓ Confirm taps' : 'Confirm taps off'}</button><button class="btn sm ghost" id="rulesbtn">Rules</button><button class="btn sm ghost" id="leavebtn">Leave</button></div>
             <div class="stage-b" id="stage"></div>
@@ -386,6 +410,7 @@
         (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast('Invite link copied', 'info'), () => prompt('Copy this link', link));
       });
       $('#rulesbtn').addEventListener('click', () => showTitle(room.gameId, { rulesOnly: true }));
+      const rp = $('#roomparty'); if (rp) rp.addEventListener('click', openParty);
       let leaveArm = 0;
       $('#leavebtn').addEventListener('click', e => {
         const inGame = room.phase === 'playing' && !(room.view && room.view.over);
@@ -524,6 +549,64 @@
     if (b('sitbtn')) b('sitbtn').addEventListener('click', () => socket.emit('sit'));
   }
 
+  /* ---------------- party: friends playing game after game, with a scoreboard ---------------- */
+  const partyLink = () => location.origin + location.pathname + '#/party/' + party.code;
+  function copyText(text, ok) {
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast(ok, 'info'), () => prompt('Copy this link', text));
+  }
+  function renderPartyPill() {
+    let el = $('#partypill');
+    const btn = $('#partybtn'); if (btn) btn.classList.toggle('on', !!party);
+    if (!party) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('button'); el.id = 'partypill'; el.className = 'partypill'; el.addEventListener('click', openParty); document.body.appendChild(el); }
+    const me = party.members.find(m => m.you);
+    const away = party.room && !(room && room.code === party.room.code);
+    el.innerHTML = `<span class="pp-k">PARTY</span><b>${esc(party.code)}</b><span class="pp-s">${party.members.length} player${party.members.length === 1 ? '' : 's'}${me ? ` · you ${me.wins} win${me.wins === 1 ? '' : 's'}` : ''}</span>${away ? `<span class="pp-go">▶ ${esc(party.room.name)}</span>` : ''}`;
+  }
+  function openParty() {
+    if (partyModal) return;
+    partyModal = document.createElement('div'); partyModal.className = 'modal-bg';
+    document.body.appendChild(partyModal);
+    partyModal.addEventListener('click', e => { if (e.target === partyModal) closeParty(); });
+    document.addEventListener('keydown', partyEsc);
+    drawPartyModal();
+  }
+  const partyEsc = e => { if (e.key === 'Escape') closeParty(); };
+  function closeParty() { if (partyModal) partyModal.remove(); partyModal = null; document.removeEventListener('keydown', partyEsc); }
+  let resetArm = 0;
+  function drawPartyModal() {
+    const bg = partyModal; if (!bg) return;
+    const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
+    let body;
+    if (!party) {
+      body = `<h2 class="pt-h">Party</h2>
+        <p class="muted">Play game after game with the same friends. The party follows you from table to table and keeps a running score: every game you win is a point.</p>
+        <div class="pt-start"><div class="localbox"><b>Start a party</b><p class="muted small">You get a code to share. Then pick any game and choose <i>Play online</i>; everyone in the party is brought to that table.</p><button class="btn gold" id="pt-create">Start a party</button></div>
+        <div class="localbox"><b>Join a party</b><p class="muted small">Enter the 5-letter code a friend gave you.</p><form class="row" id="pt-joinf"><input class="input code" id="pt-code" maxlength="5" placeholder="CODE" autocomplete="off"><button class="btn white">Join</button></form></div></div>`;
+    } else {
+      const r = party.room, here = r && room && room.code === r.code;
+      let rank = 0, last = null;
+      const rows = party.members.map((m, i) => { if (m.wins !== last) { rank = i + 1; last = m.wins; } return `<tr class="${m.you ? 'me' : ''}"><td class="pt-rank">${rank}</td><td><span class="conn ${m.online ? 'on' : 'off'}" title="${m.online ? 'Online' : 'Away'}"></span> ${esc(m.name)}${m.you ? ' <span class="muted small">(you)</span>' : ''}${m.host ? ' <span class="tag gold">host</span>' : ''}</td><td class="pt-num"><b>${m.wins}</b></td><td class="pt-num muted">${m.played}</td><td>${party.isHost && !m.you ? `<button class="btn sm ghost" data-pkick="${esc(m.id)}" title="Remove from party">✕</button>` : ''}</td></tr>`; }).join('');
+      const hist = party.history.length ? party.history.map(h => `<div class="pt-game"><div><b>${esc(h.game)}</b> <span class="muted small">${ago(h.t)}</span></div><div class="small">${h.winners.length ? '🏆 ' + h.winners.map(esc).join(' & ') : '<span class="muted">No winner</span>'}<span class="muted"> — ${esc(h.result)}</span></div></div>`).join('') : '<div class="muted small">No games finished yet. Results appear here as soon as a party game ends.</div>';
+      body = `<div class="row pt-top"><h2 class="pt-h">Party <span class="roomcode">${esc(party.code)}</span></h2><span style="flex:1"></span><button class="btn sm" id="pt-copy">Copy invite</button></div>
+        <div class="pt-now">${r ? `Table: <b>${esc(r.name)}</b> <span class="muted small">room ${esc(r.code)} · ${r.phase === 'lobby' ? 'in the lobby' : 'game in progress'}</span>${here ? ' <span class="tag gold">you are here</span>' : ` <button class="btn gold sm" id="pt-goto">Go to table</button>`}` : '<span class="muted">No table yet. Pick any game and choose <b>Play online</b>: the party will follow you there.</span>'}</div>
+        <div class="pt-wrap"><table class="pt-table"><thead><tr><th>#</th><th>Player</th><th class="pt-num">Wins</th><th class="pt-num">Played</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+        <p class="muted small">Every game a party member wins counts one point; shared wins count for each winner. Games against bots at the party's table count too. Games on a single device don't.</p>
+        <h3 class="pt-sub">Games played</h3><div class="pt-hist">${hist}</div>
+        <div class="row" style="margin-top:16px"><button class="btn ghost" id="pt-leave">Leave party</button>${party.isHost ? `<button class="btn ghost" id="pt-reset">${Date.now() - resetArm < 3000 ? 'Tap again to clear scores' : 'Reset scores'}</button>` : ''}</div>`;
+    }
+    bg.innerHTML = `<div class="modal partymodal"><button class="x" aria-label="Close">✕</button><div class="body">${body}</div></div>`;
+    $('.x', bg).addEventListener('click', closeParty);
+    const b = id => $('#' + id, bg);
+    if (b('pt-create')) b('pt-create').addEventListener('click', () => socket.emit('partyCreate'));
+    if (b('pt-joinf')) b('pt-joinf').addEventListener('submit', e => { e.preventDefault(); const c = b('pt-code').value.trim().toUpperCase(); if (c.length === 5) socket.emit('partyJoin', { code: c }); else toast('Party codes have 5 letters'); });
+    if (b('pt-copy')) b('pt-copy').addEventListener('click', () => copyText(partyLink(), 'Party invite copied'));
+    if (b('pt-goto')) b('pt-goto').addEventListener('click', () => { closeParty(); go('#/room/' + party.room.code); });
+    if (b('pt-leave')) b('pt-leave').addEventListener('click', () => { socket.emit('partyLeave'); });
+    if (b('pt-reset')) b('pt-reset').addEventListener('click', () => { if (Date.now() - resetArm < 3000) { resetArm = 0; socket.emit('partyReset'); } else { resetArm = Date.now(); drawPartyModal(); setTimeout(() => { if (partyModal) drawPartyModal(); }, 3100); } });
+    on(bg, '[data-pkick]', 'click', x => socket.emit('partyKick', x.dataset.pkick));
+  }
+
   /* ---------------- phones: drag to move, confirm taps, coming back to the app ---------------- */
   const touchy = window.matchMedia && matchMedia('(pointer: coarse)').matches;
   const confirmOn = () => store.get('gc_confirm', touchy ? '1' : '0') === '1';
@@ -613,5 +696,41 @@
   window.addEventListener('pageshow', e => { if (e.persisted) wake(); });
   window.addEventListener('online', wake);
 
+  // A thin scrollbar under every row that's wider than the screen: drag the thumb, or click the track to page.
+  function attachRailbar(rail) {
+    if (rail._bar) return;
+    const bar = document.createElement('div'); bar.className = 'railbar';
+    const thumb = document.createElement('div'); thumb.className = 'railthumb';
+    bar.appendChild(thumb); rail.after(bar); rail._bar = bar;
+    const update = () => {
+      const max = rail.scrollWidth - rail.clientWidth;
+      bar.hidden = max <= 2;
+      if (bar.hidden) return;
+      const track = bar.clientWidth, w = Math.max(40, track * rail.clientWidth / rail.scrollWidth);
+      thumb.style.width = w + 'px';
+      thumb.style.transform = `translateX(${(track - w) * rail.scrollLeft / max}px)`;
+    };
+    rail.addEventListener('scroll', update, { passive: true });
+    new ResizeObserver(update).observe(rail);
+    thumb.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation(); thumb.setPointerCapture(e.pointerId); bar.classList.add('drag');
+      const x0 = e.clientX, s0 = rail.scrollLeft;
+      const ratio = (rail.scrollWidth - rail.clientWidth) / Math.max(1, bar.clientWidth - thumb.offsetWidth);
+      const move = ev => { rail.scrollLeft = s0 + (ev.clientX - x0) * ratio; };
+      const up = () => { bar.classList.remove('drag'); thumb.removeEventListener('pointermove', move); thumb.removeEventListener('pointerup', up); thumb.removeEventListener('pointercancel', up); };
+      thumb.addEventListener('pointermove', move); thumb.addEventListener('pointerup', up); thumb.addEventListener('pointercancel', up);
+    });
+    bar.addEventListener('pointerdown', e => {
+      if (e.target !== bar) return;
+      const left = thumb.getBoundingClientRect().left;
+      rail.scrollBy({ left: (e.clientX < left ? -1 : 1) * rail.clientWidth * 0.9, behavior: 'smooth' });
+    });
+    update();
+  }
+  const scanRails = () => document.querySelectorAll('.rail').forEach(attachRailbar);
+  new MutationObserver(scanRails).observe(document.body, { childList: true, subtree: true });
+
   render();
+  renderPartyPill();
+  scanRails();
 })();

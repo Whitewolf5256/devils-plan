@@ -178,15 +178,15 @@ const gradation = {
   view(s, seat) {
     const inDuel = s.duel.includes(seat);
     const reveal = s.phase === 'duelOver' || s.over;
-    // Only shades are public: nobody learns which of the two same-shade boxes was played, or any number, until the duel ends.
+    // Played numbers are public once a round resolves; which of the two same-shade boxes was used stays hidden until the duel ends.
     const shadeLeft = {};
     s.duel.forEach(i => { const c = {}; SHADES.forEach((sh, k) => { if (!(s.played[i] || [])[k]) c[sh] = (c[sh] || 0) + 1; }); shadeLeft[i] = c; });
     const history = s.history.map(h => {
       const O = s.duel.find(i => i !== h.leader);
-      const out = { round: h.round, leader: h.leader, lshade: SHADES[h.lbox], ashade: SHADES[h.abox], w: h.w };
-      if (reveal) Object.assign(out, { lbox: h.lbox, abox: h.abox, lv: h.lv, av: h.av });
-      else if (seat === h.leader) Object.assign(out, { lbox: h.lbox, lv: h.lv });
-      else if (seat === O) Object.assign(out, { abox: h.abox, av: h.av });
+      const out = { round: h.round, leader: h.leader, lshade: SHADES[h.lbox], ashade: SHADES[h.abox], lv: h.lv, av: h.av, w: h.w };
+      if (reveal) Object.assign(out, { lbox: h.lbox, abox: h.abox });
+      else if (seat === h.leader) out.lbox = h.lbox;
+      else if (seat === O) out.abox = h.abox;
       return out;
     });
     return {

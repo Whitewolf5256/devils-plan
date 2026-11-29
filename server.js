@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { Server } = require('socket.io');
 const GAMES = require('./server/games');
 const BOTS = require('./server/bots');
+const { createParties } = require('./server/party');
 
 const PORT = process.env.PORT || 3000;
 const app = express();
@@ -23,6 +24,7 @@ function gameCatalog() {
 
 /* ---------------- Rooms ---------------- */
 const rooms = new Map();
+const PARTY = createParties(io);
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode() {
   let c;
@@ -100,10 +102,12 @@ class Room {
       chat: this.chat.slice(-60),
       now: Date.now(),
       matches: this.matches,
+      partyCode: this.partyCode || null,
     };
   }
   broadcast() {
     this.lastActive = Date.now();
+    PARTY.onRoomUpdate(this, rooms);
     for (const sock of this.sockets) {
       sock.emit('room', this.payloadFor(sock.data.pid));
     }
@@ -216,12 +220,15 @@ function startGame(room) {
   const n = room.players.length;
   if (n < g.min) throw new Error(`${g.name} needs at least ${g.min} player${g.min > 1 ? 's' : ''}.`);
   if (n > g.max) throw new Error(`${g.name} allows at most ${g.max} players.`);
+  const seen = new Set(room.players.filter(p => p.bot).map(p => p.name));
+  room.players.forEach(p => { if (p.bot) return; let nm = p.name, k = 2; while (seen.has(nm)) nm = `${p.name.slice(0, 15)} ${k++}`; p.name = nm; seen.add(nm); });
   const bots = {}; room.players.forEach((p, i) => { if (p.bot) bots[i] = p.level; });
   room.state = g.setup({ n, names: room.players.map(p => p.name), options: room.options, now: Date.now(), bots });
   room.state.__bots = bots; room.botNext = {};
   room.phase = 'playing';
   room.matches++;
   room.addChat('', `The game has begun: ${g.name}.`, true);
+  PARTY.onGameStart(room, rooms);
 }
 
 io.on('connection', socket => {
@@ -251,7 +258,11 @@ io.on('connection', socket => {
       if (room.spectators.has(socket.data.pid)) room.spectators.set(socket.data.pid, socket.data.name);
       room.broadcast();
     }
+    partyH.rename();
   }));
+
+  const partyH = PARTY.handlers(socket, rooms);
+  for (const [ev, fn] of Object.entries(partyH)) if (ev.startsWith('party')) socket.on(ev, guard(fn));
 
   socket.on('watchLobby', guard(() => { socket.join('lobby'); socket.emit('roomList', publicRoomList()); }));
   socket.on('unwatchLobby', guard(() => socket.leave('lobby')));
@@ -261,6 +272,7 @@ io.on('connection', socket => {
     if (!GAMES[gameId]) throw new Error('Unknown game');
     const room = new Room(gameId, socket.data.pid, isPrivate);
     rooms.set(room.code, room);
+    PARTY.linkRoom(socket, room, rooms);
     joinRoom(socket, room);
   }));
 
@@ -426,7 +438,7 @@ io.on('connection', socket => {
     room.broadcast();
   }));
 
-  socket.on('disconnect', () => leaveCurrent(socket, false));
+  socket.on('disconnect', () => { leaveCurrent(socket, false); PARTY.detach(socket, rooms, false); });
 });
 
 /* Timers: games with a tick() function get called regularly */
